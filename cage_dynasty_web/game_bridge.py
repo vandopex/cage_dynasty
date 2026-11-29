@@ -2104,7 +2104,13 @@ class GameBridge:
         # Cache for expensive operations
         self._fighter_cache: Dict[str, WebFighter] = {}
         self._camp_cache: Dict[str, WebCamp] = {}
-        
+
+        # BOOKING-LEDGER1 S1: ledger owns the two AI booking stores. Must
+        # exist before any store assignment goes through the property
+        # setters below.
+        from booking_ledger import BookingLedger
+        self._ledger = BookingLedger(self)
+
         # Internal tracking for real mode (simple implementation)
         self._scheduled_fights: List[Dict[str, Any]] = []
         # Sub-ship A: AI fights with target_week beyond pipeline window.
@@ -2298,7 +2304,27 @@ class GameBridge:
 
         # Media reactions — fight_id -> list of reaction dicts
         self._media_reactions: Dict[str, List[Dict[str, Any]]] = {}
-        
+
+    # BOOKING-LEDGER1 S1: the two AI booking stores live inside self._ledger.
+    # Readers (and save/load) see the same dict/list objects through these
+    # properties. Writes that are routed through ledger methods do not go
+    # through the setter; writes that bypass the ledger (reassignments like
+    # `self._ai_deferred_bookings = [...]`) journal as UNROUTED and rebind
+    # the ledger's own attribute.
+    @property
+    def _ai_deferred_bookings(self):
+        return self._ledger._ai_deferred_bookings
+    @_ai_deferred_bookings.setter
+    def _ai_deferred_bookings(self, value):
+        self._ledger.unrouted_rebind("_ai_deferred_bookings", value)
+
+    @property
+    def _upcoming_cards(self):
+        return self._ledger._upcoming_cards
+    @_upcoming_cards.setter
+    def _upcoming_cards(self, value):
+        self._ledger.unrouted_rebind("_upcoming_cards", value)
+
     @property
     def week_number(self) -> int:
         if self._game_state:
@@ -3785,8 +3811,8 @@ class GameBridge:
             # Cards still popped on skip weeks to prevent queue bloat.
             current_week = self._game_state.week_number
             ai_event = None
-            card = self._upcoming_cards.pop(current_week, None)
             _is_off_week = (current_week % 3 == 0)
+            card = self._ledger.take_card(current_week, "OFF_WEEK_DISCARD" if _is_off_week else "HELD")
             if _is_off_week and card:
                 # PATH-B-BOOKING1 (2026-07-12): off week means NO fights.
                 # Pre-built card is popped (to prevent queue bloat) and
@@ -16669,7 +16695,7 @@ class GameBridge:
                     f1, f2, wc, event_name, target_week, slot, is_title=is_title)
                 if not fight_dict:
                     continue  # self-fight guard tripped; skip
-                card["fights"].append(fight_dict)
+                self._ledger.place_on_card(card, fight_dict, target_week, "BUILT_ON_CARD")
                 if len(card["fights"]) >= target_count:
                     card["locked"] = True
             else:
@@ -16679,7 +16705,7 @@ class GameBridge:
                     f1, f2, wc, _q_event_name, computed_target_week, slot, is_title=is_title)
                 if not fight_dict:
                     continue  # self-fight guard tripped; skip
-                self._ai_deferred_bookings.append(fight_dict)
+                self._ledger.queue(fight_dict, "QUEUED")
                 print(f"  📅 [LEAD-TIME QUEUE] {f1.name} vs {f2.name} → "
                       f"{_q_event_name} ({computed_target_week - target_week:+d}w)")
 
@@ -16810,7 +16836,7 @@ class GameBridge:
                 title_divisions=title_assignments[w],
                 pipeline_booked=pipeline_booked,
             )
-            self._upcoming_cards[w] = card
+            self._ledger.set_card(w, card, fight_reason="OPENING_CARD")
             # Mark all fighters on this card as booked for the rest of the pipeline
             for f in card.get("fights", []):
                 pipeline_booked.add(f.get("fighter1_id", ""))
@@ -17041,7 +17067,7 @@ class GameBridge:
             else:
                 print(f"  🚫 [LEAD-TIME CANCEL] {q_fight.get('fighter1_name','?')} vs "
                       f"{q_fight.get('fighter2_name','?')} dropped (broken pair)")
-        self._ai_deferred_bookings = _kept_q
+        self._ledger.rebuild_queue(_kept_q, dropped_reason="BROKEN_PAIR")
 
         # Phase 1b: defensive unlock sweep — if any card's fight count fell
         # below capacity (e.g. external code removed a fight), clear the
@@ -17060,7 +17086,7 @@ class GameBridge:
         for q_fight in _to_drain:
             target = q_fight.get("week", 0)
             if target not in self._upcoming_cards:
-                self._upcoming_cards[target] = self._create_empty_card_dict(target)
+                self._ledger.set_card(target, self._create_empty_card_dict(target), fight_reason=None)
             # Sub-ship A regression fix: respect card capacity on hand-off.
             # Without this gate, queue items accumulated across multiple
             # advance-weeks all drain onto the same card when target_week
@@ -17072,11 +17098,13 @@ class GameBridge:
                       f"{q_fight.get('fighter1_name','?')} vs "
                       f"{q_fight.get('fighter2_name','?')} dropped "
                       f"({self._dfc_label(target)} locked)")
+                self._ledger.drop_from_queue(q_fight, "OVERFLOW_LOCKED")
                 _drained_ids.add(q_fight.get("fight_id", ""))
                 continue
             if len(self._upcoming_cards[target]["fights"]) >= CARD_TARGET_FIGHTS:
                 print(f"  ⚠️  [LEAD-TIME OVERFLOW] {q_fight.get('fighter1_name','?')} vs "
                       f"{q_fight.get('fighter2_name','?')} dropped ({self._dfc_label(target)} at capacity)")
+                self._ledger.drop_from_queue(q_fight, "OVERFLOW_CAPACITY")
                 _drained_ids.add(q_fight.get("fight_id", ""))
                 continue
             # Ship LT1: re-derive slot at drain time so rank floors +
@@ -17108,12 +17136,11 @@ class GameBridge:
             )
             q_fight["card_slot"]  = _qslot
             q_fight["event_name"] = _tgt_event
-            self._upcoming_cards[target]["fights"].append(q_fight)
+            self._ledger.hand_off(self._upcoming_cards[target], q_fight, target)
             _drained_ids.add(q_fight.get("fight_id", ""))
             print(f"  📅 [LEAD-TIME HANDOFF] {q_fight.get('fighter1_name','?')} vs "
                   f"{q_fight.get('fighter2_name','?')} → {self._dfc_label(target)}")
-        self._ai_deferred_bookings = [q for q in self._ai_deferred_bookings
-                                       if q.get("fight_id", "") not in _drained_ids]
+        self._ledger.apply_drain(_drained_ids)
 
         # Phase 3: build/extend cards for pipeline window
         # (always-call so drain-only cards get topped up; idempotent because
@@ -17127,7 +17154,10 @@ class GameBridge:
             existing = self._upcoming_cards.get(w, {})
             if existing.get("locked", False):
                 continue  # Card full and locked — skip rebuild
-            self._upcoming_cards[w] = self._build_card_for_week(w)
+            # Fights inside the returned card were journaled at
+            # _build_card_for_week via ledger.place_on_card (BUILT_ON_CARD);
+            # set_card with fight_reason=None just assigns.
+            self._ledger.set_card(w, self._build_card_for_week(w), fight_reason=None)
 
     def get_upcoming_events(self, limit: int = 8, max_weeks_out: int = 10) -> List[Dict[str, Any]]:
         """Return upcoming DFC cards for the UI — capped at limit events and max_weeks_out."""
