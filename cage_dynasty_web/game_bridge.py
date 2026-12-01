@@ -2112,12 +2112,12 @@ class GameBridge:
         self._ledger = BookingLedger(self)
 
         # Internal tracking for real mode (simple implementation)
-        self._scheduled_fights: List[Dict[str, Any]] = []
+        self._ledger.init_store("_scheduled_fights", [])
         # Sub-ship A: AI fights with target_week beyond pipeline window.
         # Drained into _upcoming_cards by _top_up_pipeline's hand-off pass
         # when target_week enters current+1..current+8. Strict invariant:
         # an AI fight is in EITHER this list OR _upcoming_cards, never both.
-        self._ai_deferred_bookings: List[Dict[str, Any]] = []
+        self._ledger.init_store("_ai_deferred_bookings", [])
         self._fight_offers: List[Dict[str, Any]] = []
 
         # Ship S2 — performance-triggered sponsor approaches awaiting
@@ -2253,7 +2253,7 @@ class GameBridge:
 
         # Multi-card scheduling — {week_number: card_dict}
         # Always 8 weeks of cards in the pipeline
-        self._upcoming_cards: Dict[int, Dict[str, Any]] = {}
+        self._ledger.init_store("_upcoming_cards", {})
 
         # Fighter cooldowns — {fighter_id: first_available_week}
         self._fighter_cooldowns: Dict[str, int] = {}
@@ -2324,6 +2324,13 @@ class GameBridge:
     @_upcoming_cards.setter
     def _upcoming_cards(self, value):
         self._ledger.unrouted_rebind("_upcoming_cards", value)
+
+    @property
+    def _scheduled_fights(self):
+        return self._ledger._scheduled_fights
+    @_scheduled_fights.setter
+    def _scheduled_fights(self, value):
+        self._ledger.unrouted_rebind("_scheduled_fights", value)
 
     @property
     def week_number(self) -> int:
@@ -3180,8 +3187,8 @@ class GameBridge:
                 "week":     (self._game_state.week_number
                              if self._game_state else 0),
             })
-        self._scheduled_fights        = data.get("scheduled_fights", [])
-        self._ai_deferred_bookings    = data.get("ai_deferred_bookings", [])
+        self._ledger.load_store("_scheduled_fights",      data.get("scheduled_fights", []))
+        self._ledger.load_store("_ai_deferred_bookings",  data.get("ai_deferred_bookings", []))
 
         # Sub-ship A: auto-truncate over-capacity cards on load. Cleanup for
         # any save state that accumulated bloat before Phase 2's capacity
@@ -3203,7 +3210,7 @@ class GameBridge:
                 ))
                 _kept = _sorted[:CARD_TARGET_FIGHTS]
                 _dropped = len(_fights) - len(_kept)
-                _card["fights"] = _kept
+                self._ledger.replace_card_fights(_card, _wk, _kept, "LOAD_TRIM")
                 _truncated_total += _dropped
                 print(f"  🔧 [CARD TRUNCATE] {PROMOTION_NAME} {_wk} had {len(_fights)} fights, "
                       f"kept top {CARD_TARGET_FIGHTS} (player fights protected), dropped {_dropped}")
@@ -3346,7 +3353,7 @@ class GameBridge:
 
         # Restore upcoming cards — convert str keys back to int
         raw_cards = data.get("upcoming_cards", {})
-        self._upcoming_cards = {int(k): v for k, v in raw_cards.items()}
+        self._ledger.load_store("_upcoming_cards", {int(k): v for k, v in raw_cards.items()})
 
         # Lock any card already at capacity so Phase 3 skips rebuilding it.
         # Legacy saves predate the locked flag — derive truth from count.
@@ -3744,7 +3751,7 @@ class GameBridge:
                         self._media_reactions[fid] = reactions
 
             # Remove completed fights
-            self._scheduled_fights = [f for f in self._scheduled_fights if f.get("weeks_until", 0) > 0]
+            self._ledger.finish_player_fights()
             
             # ── Reset weekly decline tracking ─────────────────────────
             current_week = self._game_state.week_number
@@ -6623,8 +6630,8 @@ class GameBridge:
         # Phase 3 that would otherwise leave this fight unslotted.
         self.assign_player_fight_to_card(fight)
 
-        self._scheduled_fights.append(fight)
-        
+        self._ledger.add_player_fight(fight, "PLAYER_OFFER")
+
         # Remove the accepted offer and any other offers for this fighter
         self._fight_offers = [o for o in self._fight_offers if o["fighter_id"] != offer["fighter_id"]]
         
@@ -6855,13 +6862,13 @@ class GameBridge:
         )
 
         if in_window and has_open_main:
-            target_card["fights"].append(fdict)
+            self._ledger.place_on_card(target_card, fdict, target_week, "TITLE_BOOKED")
             _routed = "BOOKED"
         elif apply_lead_time:
             # Out of window OR slot taken — queue for Phase 2 hand-off.
             # Phase 1 cancellation re-eval (broken pair) and Phase 2 capacity
             # gate apply equally to helper-origin entries; no special handling.
-            self._ai_deferred_bookings.append(fdict)
+            self._ledger.queue(fdict, "TITLE_QUEUED")
             _routed = "QUEUED"
         else:
             # Override path with no open slot found (defensive — preview would
@@ -8421,20 +8428,20 @@ class GameBridge:
                                     if _sf.get("fighter1_id") == _inj_fid
                                     else _sf.get("fighter1_name", "?"))
                             if _sf in self._scheduled_fights:
-                                self._scheduled_fights.remove(_sf)
+                                self._ledger.remove_player_fight(_sf, "INJURY_CANCEL")
                             _tgt_wk = _sf.get("week", 0)
                             if _tgt_wk in self._upcoming_cards:
                                 _card = self._upcoming_cards[_tgt_wk]
-                                _card["fights"] = [
+                                self._ledger.replace_card_fights(_card, _tgt_wk, [
                                     f for f in _card.get("fights", [])
                                     if f.get("fight_id") != _sf.get("fight_id")
-                                ]
+                                ], "INJURY_CANCEL")
                                 if len(_card.get("fights", [])) < CARD_TARGET_FIGHTS:
                                     _card["locked"] = False
-                            self._ai_deferred_bookings = [
+                            self._ledger.rebuild_queue([
                                 q for q in self._ai_deferred_bookings
                                 if q.get("fight_id") != _sf.get("fight_id")
-                            ]
+                            ], dropped_reason="INJURY_CANCEL")
                             self._news_items.insert(0, {
                                 "headline": (f"⚕️ {_fname} injured — "
                                              f"bout vs {_opp} cancelled."),
@@ -13142,7 +13149,7 @@ class GameBridge:
         event_name = self.assign_player_fight_to_card(fight)
         fight["event_name"] = event_name
 
-        self._scheduled_fights.append(fight)
+        self._ledger.add_player_fight(fight, "PLAYER_NEGOTIATION")
         self._fight_offers = [o for o in self._fight_offers
                                if o["fighter_id"] != neg["player_fighter_id"]]
         self._news_items.insert(0, {
@@ -16367,7 +16374,7 @@ class GameBridge:
                 )
                 sf["card_slot"]  = slot
                 sf["event_name"] = event_name
-                card["fights"].append(sf)
+                self._ledger.place_on_card(card, sf, target_week, "PLAYER_INJECTION")
 
         # Fighters already on any other pipeline card are unavailable
         # Each fighter should appear on at most one upcoming card.
@@ -17208,7 +17215,7 @@ class GameBridge:
 
         # Find or create card for target_week
         if target_week not in self._upcoming_cards:
-            self._upcoming_cards[target_week] = self._build_card_for_week(target_week)
+            self._ledger.set_card(target_week, self._build_card_for_week(target_week), fight_reason=None)
 
         card = self._upcoming_cards[target_week]
 
@@ -17231,17 +17238,17 @@ class GameBridge:
 
         fight["card_slot"]   = slot
         fight["event_name"]  = card["event_name"]
-        fight["week"]        = target_week
+        self._ledger.set_week(fight, target_week)
         fight["weeks_until"] = target_week - self._game_state.week_number
         fight["matchup_score"] = round(score, 1)
 
         # Remove any existing AI fight on that card involving these fighters
-        card["fights"] = [
+        self._ledger.replace_card_fights(card, target_week, [
             f for f in card["fights"]
             if f.get("fighter1_id") not in {fight["fighter1_id"], fight["fighter2_id"]}
             and f.get("fighter2_id") not in {fight["fighter1_id"], fight["fighter2_id"]}
-        ]
-        card["fights"].append(fight)
+        ], "PLAYER_INJECTION_STRIP")
+        self._ledger.place_on_card(card, fight, target_week, "PLAYER_INJECTION")
 
         return card["event_name"]
 
@@ -21341,7 +21348,7 @@ class GameBridge:
                      if f.get("fighter1_id") == fighter_id
                      or f.get("fighter2_id") == fighter_id]
         for f in cancelled:
-            self._scheduled_fights.remove(f)
+            self._ledger.remove_player_fight(f, "WEIGHT_MOVE")
             opp = (f.get("fighter2_name")
                    if f.get("fighter1_id") == fighter_id
                    else f.get("fighter1_name"))
@@ -21356,20 +21363,20 @@ class GameBridge:
 
         # Cancel from upcoming cards — unlock if card drops below capacity
         for wk_card in self._upcoming_cards.values():
-            wk_card["fights"] = [
+            self._ledger.replace_card_fights(wk_card, wk_card.get("week"), [
                 f for f in wk_card.get("fights", [])
                 if f.get("fighter1_id") != fighter_id
                 and f.get("fighter2_id") != fighter_id
-            ]
+            ], "WEIGHT_MOVE")
             if len(wk_card.get("fights", [])) < CARD_TARGET_FIGHTS:
                 wk_card["locked"] = False
 
         # Cancel from deferred queue
-        self._ai_deferred_bookings = [
+        self._ledger.rebuild_queue([
             q for q in self._ai_deferred_bookings
             if q.get("fighter1_id") != fighter_id
             and q.get("fighter2_id") != fighter_id
-        ]
+        ], dropped_reason="WEIGHT_MOVE")
 
         # Cancel fight offers involving this fighter
         self._fight_offers = [

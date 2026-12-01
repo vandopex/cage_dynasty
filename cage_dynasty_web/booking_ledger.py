@@ -27,6 +27,7 @@ class BookingLedger:
         self._bridge = bridge
         self._ai_deferred_bookings: list = []
         self._upcoming_cards: dict = {}
+        self._scheduled_fights: list = []
         self._journal: list = []
         self._counts = Counter()  # cumulative; never trimmed
         self._seq: int = 0
@@ -167,6 +168,72 @@ class BookingLedger:
             q for q in self._ai_deferred_bookings
             if q.get("fight_id", "") not in drained_ids
         ]
+
+    # ---------- S2 methods (player-side writes + load) ----------
+    def init_store(self, name: str, value):
+        """Plain rebind of a store attribute. No journal entry."""
+        setattr(self, name, value)
+
+    def load_store(self, name: str, value):
+        """Rebind a store attribute from save data. Before the rebind,
+        journal one LOAD_RESET entry for this store (no fight); after
+        the rebind, journal LOADED per fight. The journal entry's
+        `store` field is the store name; for _upcoming_cards the value
+        is {week: card} and each card's fights are journaled with
+        week_of_card so the replay can attribute them."""
+        self._journal_entry(name, "LOAD_RESET", None)
+        setattr(self, name, value)
+        if isinstance(value, dict):
+            # _upcoming_cards: iterate each week's fights
+            for wk, card in value.items():
+                if not isinstance(card, dict): continue
+                for fight in card.get("fights", []) or []:
+                    self._journal_entry(f"_upcoming_cards[{wk}]['fights']",
+                                        "LOADED", fight,
+                                        extra={"week_of_card": wk})
+        elif isinstance(value, list):
+            for fight in value:
+                self._journal_entry(name, "LOADED", fight)
+
+    def add_player_fight(self, fight, reason: str):
+        """Append to _scheduled_fights + journal the reason."""
+        self._scheduled_fights.append(fight)
+        self._journal_entry("_scheduled_fights", reason, fight)
+
+    def remove_player_fight(self, fight, reason: str):
+        """list.remove on _scheduled_fights + journal the reason."""
+        self._scheduled_fights.remove(fight)
+        self._journal_entry("_scheduled_fights", reason, fight)
+
+    def finish_player_fights(self):
+        """Rebuild _scheduled_fights filter at :3747 (weeks_until > 0).
+        Journal WEEK_REACHED for each fight dropped."""
+        kept = [f for f in self._scheduled_fights if f.get("weeks_until", 0) > 0]
+        dropped = [f for f in self._scheduled_fights if f.get("weeks_until", 0) <= 0]
+        for f in dropped:
+            self._journal_entry("_scheduled_fights", "WEEK_REACHED", f)
+        self._scheduled_fights = kept
+
+    def replace_card_fights(self, card, week, new_fights, reason: str):
+        """Replace card["fights"] with new_fights, journal `reason` per fight
+        on the old list absent from the new list. Order/operands preserved
+        at the call site — the comprehension stays there."""
+        old_fights = card.get("fights", []) or []
+        new_ids = {f.get("fight_id") for f in new_fights if isinstance(f, dict)}
+        for f in old_fights:
+            if not isinstance(f, dict): continue
+            fid = f.get("fight_id")
+            if fid is not None and fid not in new_ids:
+                self._journal_entry(
+                    f"_upcoming_cards[{week}]['fights']", reason, f,
+                    extra={"week_of_card": week})
+        card["fights"] = new_fights
+
+    def set_week(self, fight, week):
+        """fight['week'] = week + journal SET_WEEK (no store change)."""
+        fight["week"] = week
+        self._journal_entry("_fight_week", "SET_WEEK", fight,
+                            extra={"week_of_card": week})
 
     # ---------- read views ----------
     def journal(self):
