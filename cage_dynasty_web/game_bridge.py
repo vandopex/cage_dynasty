@@ -6552,6 +6552,78 @@ class GameBridge:
             ))
         return result
     
+    # PLAYER-DOUBLE-BOOK1 (Van rule 2026-12-03): on signing a player
+    # fight, withdraw his other pending challenges and open negotiations;
+    # any later accept for the same player fighter is refused.
+    def _player_has_scheduled_fight(self, player_fighter_id: str) -> bool:
+        """READ guard: is this player fighter already on self._scheduled_fights?"""
+        if not player_fighter_id:
+            return False
+        for sf in self._scheduled_fights:
+            if sf.get("fighter1_id") == player_fighter_id or \
+               sf.get("fighter2_id") == player_fighter_id:
+                return True
+        return False
+
+    def _withdraw_other_pending_for_player(self, player_fighter_id: str,
+                                            keep_neg_id: Optional[str] = None) -> None:
+        """WRITE helper: after a successful player booking, withdraw this
+        player fighter's OTHER pending challenges and open negotiations.
+        Inbound offers are already removed by the booking path's
+        existing filter; this helper does NOT re-emit offer-related news
+        (that remains silent today).
+
+        "Open negotiation" matches the same rule challenge_fighter uses:
+        status NOT in ("COMPLETED", "BROKEN_DOWN", "AI_DECLINED").
+        See challenge_fighter at ~:13048:
+            _resolved = ("COMPLETED", "BROKEN_DOWN", "AI_DECLINED")
+        Withdrawn negotiations get status "BROKEN_DOWN" (reused resolved
+        status; filtered out by get_pending_negotiations). Withdrawn
+        challenges are popped from _pending_challenges (filtered out by
+        get_pending_challenges which only surfaces status == 'PENDING').
+        One news line per withdrawn opponent."""
+        if not player_fighter_id or not self._game_state:
+            return
+
+        cur_wk = self._game_state.week_number
+
+        # 1) withdraw other pending challenges for this player
+        _drop_chal_ids = []
+        for cid, chal in self._pending_challenges.items():
+            if chal.get("player_fighter_id") != player_fighter_id:
+                continue
+            if chal.get("status") != "PENDING":
+                continue
+            _drop_chal_ids.append((cid, chal))
+        for cid, chal in _drop_chal_ids:
+            self._pending_challenges.pop(cid, None)
+            opp_name = chal.get("target_fighter_name", "Opponent")
+            self._news_items.insert(0, {
+                "headline": f"✉️ WITHDRAWN: challenge to {opp_name} — another fight was signed.",
+                "category": "signing",
+                "week": cur_wk,
+                "fighter_id": player_fighter_id,
+            })
+
+        # 2) withdraw other open negotiations for this player
+        # Uses the same resolved-set rule as challenge_fighter:~:13048.
+        _resolved = ("COMPLETED", "BROKEN_DOWN", "AI_DECLINED")
+        for nid, neg in list(self._pending_negotiations.items()):
+            if nid == keep_neg_id:
+                continue
+            if neg.get("player_fighter_id") != player_fighter_id:
+                continue
+            if neg.get("status") in _resolved:
+                continue
+            neg["status"] = "BROKEN_DOWN"
+            opp_name = neg.get("ai_fighter_name", "Opponent")
+            self._news_items.insert(0, {
+                "headline": f"✉️ WITHDRAWN: negotiation with {opp_name} — another fight was signed.",
+                "category": "signing",
+                "week": cur_wk,
+                "fighter_id": player_fighter_id,
+            })
+
     def accept_fight_offer(self, offer_id: str) -> Dict[str, Any]:
         """Accept a fight offer and schedule the fight"""
         with self._lock:
@@ -6570,6 +6642,15 @@ class GameBridge:
         offer = next((o for o in self._fight_offers if o["offer_id"] == offer_id), None)
         if not offer:
             return {"success": False, "error": "Offer not found"}
+
+        # PLAYER-DOUBLE-BOOK1: refuse if this player fighter is already
+        # scheduled. Book nothing; leave the offer in place so the player
+        # can see why it was refused (the fight that already exists).
+        _pfid = offer.get("fighter_id", "")
+        if self._player_has_scheduled_fight(_pfid):
+            _pname = offer.get("fighter_name", "Your fighter")
+            return {"success": False,
+                    "error": f"{_pname} is already scheduled to fight"}
 
         # Injury validation — block only if fighter won't be cleared
         # by fight week. Allows booking future fights during recovery.
@@ -6634,6 +6715,11 @@ class GameBridge:
 
         # Remove the accepted offer and any other offers for this fighter
         self._fight_offers = [o for o in self._fight_offers if o["fighter_id"] != offer["fighter_id"]]
+
+        # PLAYER-DOUBLE-BOOK1: withdraw this player's other pending items
+        # (challenges + open negotiations); emit one news line per
+        # withdrawn opponent so the player sees why they disappeared.
+        self._withdraw_other_pending_for_player(offer.get("fighter_id", ""))
         
         # Add news
         self._news_items.insert(0, {
@@ -13055,6 +13141,17 @@ class GameBridge:
         if neg["status"] in ("COMPLETED", "BROKEN_DOWN"):
             return {"success": False, "error": "Negotiation already resolved"}
 
+        # PLAYER-DOUBLE-BOOK1: refuse ACCEPT if the player fighter is
+        # already scheduled. Check BEFORE any history mutation so a
+        # refused accept leaves the negotiation unchanged (status + len
+        # history both preserved).
+        if action == "ACCEPT":
+            _pfid = neg.get("player_fighter_id", "")
+            if self._player_has_scheduled_fight(_pfid):
+                _pname = neg.get("player_fighter_name", "Your fighter")
+                return {"success": False,
+                        "error": f"{_pname} is already scheduled to fight"}
+
         neg["history"].append({
             "by":      "PLAYER",
             "decision": action,
@@ -13065,6 +13162,11 @@ class GameBridge:
             neg["status"] = "COMPLETED"
             fight = self._book_fight_from_neg(neg)
             neg["fight_id"] = fight["fight_id"]
+            # PLAYER-DOUBLE-BOOK1: withdraw other pending items for this
+            # player; emit one news line per withdrawn opponent.
+            self._withdraw_other_pending_for_player(
+                neg.get("player_fighter_id", ""), keep_neg_id=neg_id,
+            )
             return {"success": True, "outcome": "ACCEPTED", "fight_id": fight["fight_id"]}
 
         if action == "WALK":
