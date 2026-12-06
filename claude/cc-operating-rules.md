@@ -49,6 +49,8 @@ RED — only on Van's explicit release, routed through the architect seat:
 - Any write-path change greps its readers in Gate 0.
 - Output that must be read by the architect seat arrives via Bash only, short lines, no folds.
 - A plain statement of what is not known.
+- Filings quote their evidence. Every MEASURED claim in a filing carries the artifact path and the artifact's own line, quoted verbatim with no '...', on the first draft. A claim restated from memory is not MEASURED. (Van, 2026-12-06. The S3 Phase 0 filing did this and needed far fewer corrections than the two filings before it.)
+- Lists come from printed code. Before any seat, architect included, asserts a list of sites, callers or readers, the lines are printed at HEAD with real line numbers and the list is built from the print. (Van, 2026-12-06. The S3a site list was wrong in both seats' notes until the code was printed: 15 membership checks, not 13 or 17.)
 
 ## RULES THAT DO NOT BEND (unchanged; restated so this file stands alone)
 
