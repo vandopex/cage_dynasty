@@ -18338,27 +18338,37 @@ class GameBridge:
             loser  = fighter2 if raw_winner_f1 else fighter1
 
         method_raw = eng_result.method or "DEC"
-        # C22 FIX B — collapse §5a submission vocabulary. All three
-        # forms ("Submission (…)", "Technical Submission (…)",
-        # "Submission (Injury - …)") are submission wins for career-
-        # stats + rankings + template rendering purposes. Pre-C22
-        # the method_map miss fell to method_raw[:10] which for
-        # "Technical Submission (armbar)" produced "Technical "
-        # (trailing space, ugly UX, and sub_wins never incremented
-        # because :17935 checks method in ("SUB",)). Substring check
-        # first — before the map — matches all three forms.
+        # METHOD-LABEL1: one plain method label for logic, full detail
+        # in specialty_method for display. Several readers (headline
+        # picker, ko_wins counter, awards pool) test strict equality on
+        # "KO"/"TKO"/"SUB" — the pre-edit
+        # [:10] truncation produced strings like "TKO (Groun" that
+        # failed every equality check downstream. Prefix rule:
+        #   "Submission" in raw  -> "SUB" (unchanged short-circuit)
+        #   raw.startswith("TKO") -> "TKO"
+        #   raw.startswith("KO")  -> "KO"
+        #   decision map kept (four buckets: DEC / UNY DEC / SPLIT DEC / MAJ DEC)
+        #   anything else: keep raw verbatim and warn (no truncation).
         if "Submission" in method_raw:
             method = "SUB"
+        elif method_raw.startswith("TKO"):
+            method = "TKO"
+        elif method_raw.startswith("KO"):
+            method = "KO"
         else:
             method_map = {
-                "KO": "KO", "TKO": "TKO",
                 "SUB": "SUB",  # already-collapsed input from other paths
                 "Unanimous Decision": "UNY DEC",
                 "Split Decision":    "SPLIT DEC",
                 "Majority Decision": "MAJ DEC",
                 "Decision": "DEC",
+                "Draw": "Draw",
             }
-            method = method_map.get(method_raw, method_raw[:10] if len(method_raw) > 10 else method_raw)
+            if method_raw in method_map:
+                method = method_map[method_raw]
+            else:
+                print(f"[METHOD] unmapped engine method: {method_raw!r}")
+                method = method_raw
 
         round_finished = getattr(eng_result, 'finish_round', None) or total_rounds
         time_str = getattr(eng_result,'finish_time',None) or "5:00"
