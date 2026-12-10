@@ -198,6 +198,28 @@
                     ● Morale {{ coach.morale }}
                 </span>
             </div>
+            {# COACH-RENEW1 — extend contract #}
+            {% if coach_status.tier_contract_options %}
+            <form method="POST"
+                  action="{{ url_for('extend_coach', coach_id=coach.coach_id) }}"
+                  style="margin-top:6px;display:flex;align-items:center;gap:6px;
+                         font-size:.65rem;">
+                <select name="contract_weeks"
+                        style="font-size:.65rem;padding:1px 4px;background:var(--bg-dark);
+                               color:var(--text-bright);border:1px solid var(--border-color);
+                               border-radius:3px;">
+                    {% for w in coach_status.tier_contract_options %}
+                    <option value="{{ w }}">{{ w }}w</option>
+                    {% endfor %}
+                </select>
+                <button type="submit" class="btn btn-sm"
+                        style="font-size:.65rem;padding:2px 8px;
+                               background:rgba(0,255,128,.12);color:var(--neon-green);
+                               border:1px solid var(--neon-green);">
+                    Extend @ ${{ "{:,}".format(coach.extend_salary | int) }}/wk
+                </button>
+            </form>
+            {% endif %}
         </div>
         {% endfor %}
         </div>

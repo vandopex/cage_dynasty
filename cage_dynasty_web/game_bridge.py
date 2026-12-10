@@ -19238,6 +19238,19 @@ class GameBridge:
     # CONTRACT SYSTEM
     # =========================================================================
 
+    def _compute_coach_market_rate(self, contract: Dict[str, Any],
+                                   cid: Optional[str]) -> int:
+        """Market rate: rating × base × reputation multiplier.
+        Reputation only applies for the head coach (Ship EC1 B).
+        Shared by _process_coach_contract and extend_coach_contract so
+        the underpaid gate and the extension floor compute identically."""
+        _rep = int(self._coach.get('reputation', 0) or 0) if (
+            cid == self._head_coach_id) else 0
+        _rep_mult = 1.0 + _rep * 0.008
+        return int(contract.get("rating", 60)
+                   * COACH_MARKET_RATE_PER_RATING
+                   * _rep_mult)
+
     def _process_coach_contract(self, current_week: int) -> None:
         """Weekly coach contract tick. Ship MC1b: iterates over all staff
         coaches independently. Each has its own contract clock + morale.
@@ -19287,12 +19300,7 @@ class GameBridge:
             # Underpaid morale decay
             # Ship EC1 B: reputation multiplier on market rate.
             # Fame compounds — 50 reputation = +40% market value.
-            _rep = int(self._coach.get('reputation', 0) or 0) if (
-                cid == self._head_coach_id) else 0
-            _rep_mult = 1.0 + _rep * 0.008
-            market_rate = int(contract.get("rating", 60)
-                              * COACH_MARKET_RATE_PER_RATING
-                              * _rep_mult)
+            market_rate = self._compute_coach_market_rate(contract, cid)
             if contract.get("salary", 0) < market_rate * COACH_UNDERPAID_THRESHOLD:
                 contract["morale"] = max(0,
                     contract.get("morale", COACH_MORALE_START) - COACH_UNDERPAID_DECAY)
@@ -19897,6 +19905,11 @@ class GameBridge:
             "archetype":         c.get("archetype", ""),
             # Ship MC1b — staff list for facility multi-coach UI
             "staff_list":        self._get_staff_list_for_ui(),
+            # COACH-RENEW1 — contract-length options for the tier,
+            # consumed by the facility template's extend-form select.
+            "tier_contract_options": list(
+                COACH_TIER_CONTRACT_OPTIONS.get(
+                    (self._get_camp_tier() or 'GARAGE'), [26])),
         }
 
     def _get_staff_list_for_ui(self) -> List[Dict[str, Any]]:
@@ -19917,16 +19930,23 @@ class GameBridge:
             # Ship Coach-1: surface coach_type + personal attrs.
             _ct_key = c.get('coach_type', 'boxing_coach')
             _ct_def = COACH_TYPES.get(_ct_key, COACH_TYPES['boxing_coach'])
+            _coach_id = c.get('coach_id')
+            # COACH-RENEW1 — surface the market rate for the extend
+            # button. Same formula as _process_coach_contract.
+            _market_rate = self._compute_coach_market_rate(contract, _coach_id)
+            _salary = c.get('salary', 800)
             result.append({
-                "coach_id":        c.get('coach_id'),
+                "coach_id":        _coach_id,
                 "name":            c.get('name', 'Coach'),
                 "specialty":       c.get('specialty', 'mma'),
                 "archetype":       c.get('archetype', 'mma_head'),
                 "rating":          c.get('rating', 60),
-                "salary":          c.get('salary', 800),
+                "salary":          _salary,
+                "market_rate":     _market_rate,
+                "extend_salary":   max(int(_salary or 0), _market_rate),
                 "traits":          traits,
                 "trait_display":   trait_display,
-                "is_head":         (c.get('coach_id') == self._head_coach_id),
+                "is_head":         (_coach_id == self._head_coach_id),
                 "morale":          contract.get('morale', 85),
                 "weeks_remaining": contract.get('weeks_remaining', 0),
                 "total_weeks":     contract.get('total_weeks', 52),
@@ -20059,6 +20079,85 @@ class GameBridge:
         self._clear_cache()
         return {"success": True, "coach_id": coach_id,
                 "message": f"Signed {name}"}
+
+    def extend_coach_contract(self, coach_id: str,
+                               contract_weeks: int) -> Dict[str, Any]:
+        """Extend an existing staff coach's contract by contract_weeks.
+        Guards:
+          - coach_id must resolve to an entry in _coaching_staff.
+          - contract_weeks must be in COACH_TIER_CONTRACT_OPTIONS for
+            the current camp tier.
+          - weeks_remaining AFTER the extension must be <= 104.
+        Effect:
+          - total_weeks and weeks_remaining each += contract_weeks.
+          - salary floored to the current market rate (computed via
+            _compute_coach_market_rate — shared with _process_coach_contract).
+          - staff_entry.salary mirrored from the contract so UI stays
+            in sync.
+          - For the head coach, _coach and _coach_contract are
+            mirrored the same way _process_coach_contract keeps them
+            in sync (:19305-19306).
+        Emits one news item + one terminal line."""
+        target_entry = None
+        for c in self._coaching_staff:
+            if c.get('coach_id') == coach_id:
+                target_entry = c
+                break
+        if not target_entry:
+            return {"success": False,
+                    "error": f"No coach with id {coach_id!r} on staff"}
+
+        contract = target_entry.get('contract')
+        if not contract:
+            return {"success": False,
+                    "error": f"Coach {coach_id!r} has no contract record"}
+
+        tier = self._get_camp_tier()
+        valid_weeks = COACH_TIER_CONTRACT_OPTIONS.get(tier, [26])
+        if contract_weeks not in valid_weeks:
+            return {"success": False,
+                    "error": (f"{tier} tier allows contracts of "
+                              f"{valid_weeks} weeks; got {contract_weeks}")}
+
+        remaining_before = int(contract.get('weeks_remaining', 0) or 0)
+        new_remaining = remaining_before + contract_weeks
+        if new_remaining > 104:
+            return {"success": False,
+                    "error": (f"Extension would leave {new_remaining}w "
+                              f"remaining; cap is 104")}
+
+        # Mutate the contract. salary floors to market rate.
+        market_rate = self._compute_coach_market_rate(contract, coach_id)
+        current_salary = int(contract.get('salary', 0) or 0)
+        new_salary = max(current_salary, market_rate)
+        contract['total_weeks'] = int(
+            contract.get('total_weeks', 0) or 0) + contract_weeks
+        contract['weeks_remaining'] = new_remaining
+        contract['salary'] = new_salary
+
+        # Mirror salary onto the staff entry (UI reads from here) and,
+        # if this is the head coach, into legacy _coach / _coach_contract
+        # the same way _process_coach_contract keeps them in sync.
+        target_entry['salary'] = new_salary
+        if coach_id == self._head_coach_id:
+            self._coach_contract = contract
+            if isinstance(getattr(self, '_coach', None), dict):
+                self._coach['salary'] = new_salary
+
+        name = target_entry.get('name', 'Coach')
+        self._news_items.insert(0, {
+            "headline": (f"📋 {name} extended — {contract_weeks} more "
+                         f"weeks at ${new_salary:,}/wk"),
+            "category": "coach",
+            "week":     (self._game_state.week_number
+                         if self._game_state else 0),
+        })
+        print(f"  📋 [COACH] {name} extended — "
+              f"{contract_weeks}w @ ${new_salary:,}/wk")
+        self._clear_cache()
+        return {"success": True,
+                "new_salary": new_salary,
+                "weeks_remaining": new_remaining}
 
     def set_head_coach(self, coach_id: str) -> Dict[str, Any]:
         """Designate a staff coach as head coach. Updates legacy

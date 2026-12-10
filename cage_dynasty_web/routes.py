@@ -3171,6 +3171,26 @@ def register_routes(app):
             flash(result.get('error', 'Could not release coach.'), 'error')
         return redirect(url_for('facility'))
 
+    @app.route('/coach/extend/<coach_id>', methods=['POST'])
+    def extend_coach(coach_id):
+        """COACH-RENEW1 — extend a staff coach's contract."""
+        bridge = get_bridge()
+        if not bridge.game_started:
+            return redirect(url_for('new_game'))
+        try:
+            contract_weeks = int(request.form.get('contract_weeks', 0))
+        except (TypeError, ValueError):
+            contract_weeks = 0
+        result = bridge.extend_coach_contract(coach_id, contract_weeks)
+        if result.get('success'):
+            flash(f"✅ Extended — {result.get('weeks_remaining')}w "
+                  f"remaining, ${result.get('new_salary'):,}/wk",
+                  'success')
+        else:
+            flash(result.get('error', 'Could not extend contract.'),
+                  'error')
+        return redirect(url_for('facility'))
+
     @app.route('/coach/designate/<coach_id>', methods=['POST'])
     def designate_head_coach(coach_id):
         """Promote a staff coach to head. Ship MC1b."""
