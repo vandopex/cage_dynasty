@@ -638,6 +638,7 @@ is not evidence when the change lives above the engine.
 - `claude/method_label1_filing_2026-12-07.md` — METHOD-LABEL1 (commit 34b9cd0, on PA at c05720f, deploy #16): player-fight method labels no longer truncated; KO/TKO wins now count and headline correctly; three arms gated. (2026-12-07)
 - `claude/deploy16_2026-12-07.md` — Deploy #16: ODDS-REMOVE1 + METHOD-LABEL1 on PA at c05720f; SHA and ship-file hash match, five greps pass; browser check owed. (2026-12-07)
 - `claude/coach_renew1_filing_2026-12-10.md` — COACH-RENEW1 (commit d96b790, not deployed): extend a coach's contract from the staff page; salary floors to market rate; three arms unchanged; first gate table filed false, re-run passes. (2026-12-10)
+- `claude/deploy17_2026-12-10.md` — Deploy #17: COACH-RENEW1 on PA at 189dcf0; three runtime files byte-identical (sha256 `96eee35d…`/`6a580b6f…`/`b65b50a4…`); SHA + hash + respawn + IMPORT-PATH-PROOF all PASS; two §3c grep counts are substring artefacts in the deploy prompt, not deploy drift (local-vs-PA identical); browser check done (one click). (2026-12-10)
 Detailed ship recaps from before 2026-05-23 live in `CLAUDE_archive.md`
 at the project root. That file is for historical reference — Claude
 Code does not auto-load it. Open it manually when researching past
