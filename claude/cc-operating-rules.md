@@ -44,6 +44,9 @@ RED — only on Van's explicit release, routed through the architect seat:
 - Negatives verified with a tool, command shown. A zero-result grep carries a positive control.
 - Nothing unexplained is called variance. Runs that differ beyond SE with no named cause are UNEXPLAINED, then profiled or bisected.
 - n and SE on every comparison. Small n is a TREND. One save or one seed is an example.
+- Every report table is printed by a script that reads saved data, not by hand. Hand-typed rows are reported as UNVERIFIED.
+- A failed control is a FAIL, regardless of what the main cell measures.
+- A report never restates an unrun gate as expected-to-pass; a gate that did not run reads "NOT RUN".
 - The gate of record is a run started after the last edit to anything it imports. Confirm by mtime.
 - Pre-state measured in the same session as post-state. Gate expectations are derived from the pre-state before any edit.
 - Any write-path change greps its readers in Gate 0.
