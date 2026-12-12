@@ -2804,11 +2804,11 @@ class GameBridge:
     # We layer our own JSON save on top for all bridge state.
 
     def _saves_dir(self) -> str:
-        """Directory for web save files."""
-        import os
-        d = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'saves')
-        os.makedirs(d, exist_ok=True)
-        return d
+        """Directory for web save files. Delegates to the one helper
+        (`core.persistence.saves_dir`) so the env-var SAVES_DIR override
+        applies uniformly."""
+        from core.persistence import saves_dir
+        return saves_dir()
 
     def _bridge_save_path(self, slot: str) -> str:
         import os

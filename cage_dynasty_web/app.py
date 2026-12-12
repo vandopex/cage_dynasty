@@ -96,7 +96,8 @@ def create_app():
     # requests can hit us. Van's existing bridge_slot*.json files
     # get renamed to bridge_van_slot*.json so his first visit (which
     # the legacy-claim logic maps to user_id='van') resolves to them.
-    _saves_dir = _os.path.join(_here, 'saves')
+    from core.persistence import saves_dir as _saves_dir_fn
+    _saves_dir = _saves_dir_fn()
     _migrate_legacy_saves(_saves_dir)
 
     # MULTIUSER-ISOLATION1: per-session bridge dict. Bridges are
