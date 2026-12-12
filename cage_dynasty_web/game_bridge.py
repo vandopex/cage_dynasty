@@ -2597,6 +2597,25 @@ class GameBridge:
             except Exception as _ape:
                 print(f"⚠️  Amateur pre-gen failed: {_ape}")
 
+            # AI overall_rating normalization: after world init has
+            # fully populated _fighter_data (including the D18 power
+            # stat), one pass sets every AI fighter's overall_rating to
+            # self._compute_ovr(fighter) — the same formula the player
+            # record uses. Player fighter is skipped — _create_player_fighter
+            # at :2627/:2705 already writes the player rating via its
+            # own path.
+            try:
+                _player_fids = {f.fighter_id for f in self._game_state.get_player_fighters()}
+                _n_rewritten = 0
+                for _fid, _ftr in self._game_state.fighters.items():
+                    if _fid in _player_fids:
+                        continue
+                    _ftr.overall_rating = self._compute_ovr(_ftr)
+                    _n_rewritten += 1
+                print(f"✅ [AI OVR NORMALIZE] rewrote {_n_rewritten} AI overall_rating via _compute_ovr")
+            except Exception as _orbe:
+                print(f"⚠️  [AI OVR NORMALIZE] init rewrite failed: {_orbe}")
+
             self._clear_cache()
             return True
 
@@ -14934,6 +14953,14 @@ class GameBridge:
             perm = float(fdata.get('chin_permanent_erosion', 0.0))
             perm += 1.0
             fdata['chin_permanent_erosion'] = round(perm, 1)
+
+        # Chin just changed — recompute OVR so stored == style-weighted mean.
+        try:
+            fighter.overall_rating = self._compute_ovr(fighter)
+        except Exception as _or_e:
+            print(f"⚠️  [AI OVR NORMALIZE] chin-erosion recompute failed for "
+                  f"{getattr(fighter, 'fighter_id', '?')[:8]} "
+                  f"({getattr(fighter, 'name', '?')}): {_or_e}")
 
         name = getattr(fighter, 'name', 'Fighter')
         if ko_losses == 1:
