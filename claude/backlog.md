@@ -433,6 +433,12 @@ Queue (nothing started):
 
 - **DESIGN-DOC-HANDOFF1** [filed 2026-12-12, queued] — move the nine project-only design docs (dated 2026-12-10 and 2026-12-11; location to be enumerated in the handoff) into `claude/` by verified handoff (file-by-file sha256 + byte-count match). Not started.
 
+- **RECORD-BOOK-ROWS1** [filed 2026-12-12, Van, deploy #18 browser check] — Record Book: "Most Title Reigns" and "Most Defenses" render as plain numbered lists without the row dividers, record/division sub-line and coloured stat that every other box uses. Display-only. Not started.
+
+- **WORLDGEN-RANK-VS-RATING1** [filed 2026-12-12, LEAD, one live world at week 0, read from ladder pages, not harness-measured] — rank and OVR disagree widely at world gen (Flyweight champion 74 with #1 at 85 and #8 at 83; Bantamweight #3 at 51 with an unranked 77; Welterweight #9 at 43). For build step 2 scoping.
+
+- **WORLDGEN-HISTORY-DEPTH1** [filed 2026-12-12, LEAD, same world] — Strawweight fighters hold 5 of 5 "Most Fights" (10 each) and 4 of 5 "Most Wins" at week 0; other divisions' records are mostly 4-8 fights. For build step 2 scoping.
+
 **FALSE AS WRITTEN rows from the 2026-12-12 filings** (one line each):
 
 - **ONE-RULER4 REPORT.md "`[AI SIGNING]` log lines count flag-flips on amateur tournament champions" FALSE AS WRITTEN** [filed 2026-12-12] — `outputs/one_ruler4/REPORT.md:173` claims the `[AI SIGNING]` lines are amateur flag-flips. MEASURED FALSE in `outputs/one_ruler_build3/d_data.json` + `outputs/one_ruler_build3/REPORT.md §D`: on seed 20261114 40-week AI-only, `[AI SIGNING]` log line count = 68, `_ai_bid_for_free_agent` SIGNED outcomes = 68 (fighter was in `_game_state.free_agents` before, carries a `camp_id` after); amateur `turned_pro` flag-flips = 54 (separate counter). 68 counts real pro free-agent signings, not amateur flips.
