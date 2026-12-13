@@ -17,7 +17,7 @@ YELLOW — sandbox only; report before it touches main:
 - Any new constant or new value.
 - Any harness change that alters what a gate measures. The adjusted harness must be shown to still DISCRIMINATE before its result is accepted.
 
-RED — only on Van's explicit release, routed through the architect seat:
+RED — only on a release. The release is Van's explicit word, routed through the architect seat. The one exception is DOCS RELEASE, below this list:
 - Any commit to main (engine, balance, or docs — stop-before-commit has already proven load-bearing on docs).
 - Any push. Any deploy. Any edit to CLAUDE.md or claude/.
 - Any git add of a path under outputs/. git add -A and git add . are never used; every commit names its paths.
@@ -28,6 +28,16 @@ RED — only on Van's explicit release, routed through the architect seat:
 - Continuing past a failed gate.
 - Two levers in one accepted step.
 - Backfilling historical saves. Data fixes are forward-only.
+
+DOCS RELEASE — the one RED item the architect seat may release itself (Van, 2026-12-13):
+- What: a docs-only commit and its push. Docs-only means every path in the commit is CLAUDE.md or under claude/, and none is under claude/tools/.
+- Which docs: a filing of something already measured, a filing of something Van already ruled, or a correction to docs. Nothing else.
+- Conditions, all of them: cc applies the edits to the working tree and saves the real diff; the architect seat reads that diff; the commit is gated on a sha256 the architect seat computed from the reviewed diff, checked before the commit and after it. Stop-before-commit is unchanged: cc still stops after saving the diff.
+- The release prompt says ARCHITECT DOCS RELEASE and carries the gate hash. A prompt that does not say whose release it is, is not a release.
+- The architect seat tells Van what landed at the end of the session.
+- A row says RULED only when Van said yes, in his words. The architect seat never writes a ruling in Van's name.
+- Stays on Van's word: every other RED item; any change to a file in the deploy path; any deploy; any design call; anything touching a secret; any change to the zones in this file or to the standing rules in CLAUDE.md.
+- Van's words: "agree" (2026-12-13, to the architect seat's proposal of the above for docs commits); "id say yes if you say yes" (2026-12-13, on whether it covers the push; the architect seat said yes).
 
 ## THE SANDBOX
 
