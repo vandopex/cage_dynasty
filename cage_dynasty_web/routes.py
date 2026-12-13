@@ -682,7 +682,7 @@ def register_routes(app):
 
         # Financial runway
         balance  = finances.get('balance', 0)
-        overhead = finances.get('camp_overhead', 1)
+        overhead = finances.get('weekly_overhead', 1)
         runway   = int(balance / overhead) if overhead > 0 else 999
 
         # Pending interviews
@@ -3421,7 +3421,7 @@ def register_routes(app):
             } for f in ai_fights[:20]],
             'ai_event':        ai_event,
             'balance':         finances.get('balance', 0),
-            'overhead':        finances.get('camp_overhead', 0),
+            'overhead':        finances.get('weekly_overhead', 0),
             'purses_earned':   finances.get('week_purses_earned', 0),
             'media_reactions': media_reactions,
             'player_rankings': player_rankings,
@@ -3649,7 +3649,7 @@ def register_routes(app):
             'ai_fights':       data.get('ai_fights', []),
             'ai_event':        ai_event,
             'balance':         finances.get('balance', 0),
-            'overhead':        finances.get('camp_overhead', 0),
+            'overhead':        finances.get('weekly_overhead', 0),
             'purses_earned':   finances.get('week_purses_earned', 0),
             'media_reactions': media_reactions,
             'player_rankings': player_rankings,

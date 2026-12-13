@@ -9782,21 +9782,41 @@ class GameBridge:
         camp = self.get_player_camp()
         return camp.tier.upper() if camp else "GARAGE"
 
-    def get_camp_finances(self) -> Dict[str, Any]:
+    def _compute_weekly_cost_terms(self) -> Dict[str, int]:
+        """FIN-PULSE-DISPLAY1: single source of truth for the four weekly
+        cost terms the engine deducts each week. Consumed by both
+        get_camp_finances (display) and _deduct_weekly_overhead (engine).
+        """
         tier          = self._get_camp_tier()
         overhead      = self._WEEKLY_OVERHEAD.get(tier, 125)
         roster_size   = len(self.get_player_fighters())
         fighter_cost  = {"GARAGE": 0, "LOCAL": 25, "REGIONAL": 75, "NATIONAL": 200, "ELITE": 400}.get(tier, 0)
+        fighter_total = roster_size * fighter_cost
         coach_salary  = self._coach_contract.get("salary", 0) if self._coach_contract else 0
-        total_weekly  = overhead + roster_size * fighter_cost + coach_salary
-        balance       = self._camp_balance
+        medical_cost  = sum(int(s.get('weekly_cost', 0) or 0)
+                            for s in (self._medical_staff or []))
+        total         = overhead + fighter_total + coach_salary + medical_cost
+        return {
+            "overhead":      overhead,
+            "fighter_total": fighter_total,
+            "coach_salary":  coach_salary,
+            "medical_cost":  medical_cost,
+            "total":         total,
+            "roster_size":   roster_size,
+        }
+
+    def get_camp_finances(self) -> Dict[str, Any]:
+        terms = self._compute_weekly_cost_terms()
+        total_weekly = terms["total"]
+        balance      = self._camp_balance
         return {
             "balance":              balance,
             "weekly_overhead":      total_weekly,
-            "camp_overhead":        overhead,
-            "fighter_costs":        roster_size * fighter_cost,
-            "coach_salary":         coach_salary,
-            "roster_size":          roster_size,
+            "camp_overhead":        terms["overhead"],
+            "fighter_costs":        terms["fighter_total"],
+            "coach_salary":         terms["coach_salary"],
+            "medical_cost":         terms["medical_cost"],
+            "roster_size":          terms["roster_size"],
             "weeks_runway":         balance // total_weekly if total_weekly > 0 else 999,
             "total_purses_earned":  self._total_purses_earned,
             "week_purses_earned":   self._week_purses_earned,
@@ -9804,20 +9824,11 @@ class GameBridge:
         }
 
     def _deduct_weekly_overhead(self) -> int:
-        tier         = self._get_camp_tier()
-        overhead     = self._WEEKLY_OVERHEAD.get(tier, 125)
-        roster       = len(self.get_player_fighters())
-        fighter_cost = {"GARAGE": 0, "LOCAL": 25, "REGIONAL": 75, "NATIONAL": 200, "ELITE": 400}.get(tier, 0)
-        fighter_total = roster * fighter_cost
-
-        # Ship C2: coach salary is part of weekly overhead now
-        coach_salary = self._coach_contract.get("salary", 0) if self._coach_contract else 0
-
-        # Ship EC1 C: medical staff weekly costs
-        medical_cost = sum(int(s.get('weekly_cost', 0) or 0)
-                           for s in (self._medical_staff or []))
-
-        total = overhead + fighter_total + coach_salary + medical_cost
+        terms         = self._compute_weekly_cost_terms()
+        overhead      = terms["overhead"]
+        fighter_total = terms["fighter_total"]
+        coach_salary  = terms["coach_salary"]
+        total         = terms["total"]
 
         # Ship C2: check if balance covers everything; if not, mark coach skipped
         if self._camp_balance >= total:
