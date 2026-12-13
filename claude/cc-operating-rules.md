@@ -13,7 +13,7 @@ GREEN — no approval needed:
 - On a PASSED read-only gate, go straight to the next step's read-only Phase 0 and report. A pass never waits for a "continue".
 
 YELLOW — sandbox only; report before it touches main:
-- Any change to a file in the deploy path (`cage_dynasty_web/`, `narrative/`, and anything else the PA import path reaches).
+- Any change to a file in the deploy path (`cage_dynasty_web/`, `narrative/`, and anything else the running import path reaches).
 - Any new constant or new value.
 - Any harness change that alters what a gate measures. The adjusted harness must be shown to still DISCRIMINATE before its result is accepted.
 
@@ -34,7 +34,7 @@ RED — only on Van's explicit release, routed through the architect seat:
 - `git worktree add /tmp/cd-exp-<name> HEAD`. The working tree is never the experiment.
 - One lever per experiment. Up to THREE candidates per question without checking in. Report the losers alongside the winner, with numbers.
 - Screen first (small n), full gate only for survivors. A screen can kill a candidate; it can never pass one.
-- To compare against what is live: `git worktree add /tmp/cd-live <PA SHA from the newest deploy filing indexed in CLAUDE.md>`.
+- To compare against what is live: `git worktree add /tmp/cd-live <live SHA from the newest deploy filing indexed in CLAUDE.md>`.
 - After the ruling, the accepted change is rebuilt in the real tree and gated there. That run is the gate of record. Nothing ships from a sandbox. Sandbox worktrees are removed after the ruling so they cannot become stale evidence.
 - Sandbox scope is empirical questions: "which of these moves the number." It is not for forks that are design calls. cc surfaces those and stops.
 
