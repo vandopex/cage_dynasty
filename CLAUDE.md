@@ -147,12 +147,13 @@ lazy-created on first request per user. Per-bridge `threading.RLock` around the 
 mutating operations (`new_game`, `advance_week`, `web_save`, `web_load`,
 `accept_fight_offer`, `_book_fight_from_neg`).
 
-**Required PA environment variables** (both currently set on the live app):
-- `SECRET_KEY` — signs session cookies. Fallback exists but logs a security warning
-  to stderr and is forgeable by anyone reading the source.
+**PA environment variables** — measured 2026-12-12 (previous claim FALSE AS WRITTEN, see below):
+- `SECRET_KEY` — **fallback IS in use on PA.** The SECRET_KEY env var has been unset at every reload since 2026-12-08; the `SECRET_KEY env var is unset — falling back to the public` banner (fallback value quoted from `cage_dynasty_web/app.py:90`, not reproduced in this doc) fires at every module-load (four fires in `/var/log/vandopegaming.pythonanywhere.com.server.log` at `2026-12-08 04:44:46`, `2026-12-08 06:17:12`, `2026-12-11 04:30:57`, `2026-12-12 18:40:24` — source `outputs/render_census2/q1_warning_count.txt`). Session cookies are signed by the committed dev-only fallback and are forgeable by anyone reading the source.
 - `LEGACY_CLAIM_TOKEN` — gates `/api/claim-legacy?token=<value>` which binds a
   session to `user_id='van'`. Route returns 404 (not 403) when the env var is unset
-  or the token doesn't match, so the route is invisible to anyone without the token.
+  or the token doesn't match, so the route is invisible to anyone without the token. **Env-var state NOT MEASURED this pass.**
+
+[FALSE AS WRITTEN 2026-12-12: the block previously headed "**Required PA environment variables** (both currently set on the live app):" and said `SECRET_KEY` was set with the fallback only logging a warning. Measurement above shows the fallback is live, not latent. The LEGACY_CLAIM_TOKEN half of the claim was not re-measured this pass.]
 
 **Multiple saves per user** via the 5-slot + autosave system (Ship 2026-07-01). To
 check current save state on any deploy: read the Save/Load page in-browser, or
@@ -399,6 +400,20 @@ I will:
   (`bridge_{user_id}_{slot}.json`, 5 slots + autosave per user) or read the
   Save/Load page for the current session's most recent by timestamp.
 
+## Standing rules
+
+Added 2026-12-12 (DOCS-DEC12B-FIX §C). The inline "Standing rule (C46 SAVELOAD1, 2026-09-06)" paragraph above in `## Workflow` is preserved verbatim; these are additional top-level rules.
+
+- Every gate states, before it runs, what it cannot exercise. A hook or fix must be shown to EXECUTE in the gate run (event count > 0); compiling and sitting in place is not evidence. Run length must reach the event — annual events need more than 52 weeks.
+- A failed control is a FAIL. A FAIL is never turned into a PASS by explanation; the check is fixed and re-run. A check that could not see its target is **NO EVIDENCE**, not PASS. (First clause: already present in `claude/cc-operating-rules.md` definition-of-done; the "never turned into PASS" clarifier and the NO EVIDENCE verdict are new here.)
+- AI and player ratings share one formula (`_compute_ovr`) since `6f6c510`. Any new site that writes a rated stat on a fighter recomputes `overall_rating`.
+- Pinned arm baselines are recorded in `claude/pinned_arm_baselines.md`; the pin files themselves are untracked.
+- Docs changes are applied to the working tree and reviewed as a real diff before the commit release.
+- Deploy proof includes one piece of runtime evidence that the new code executed (a log line, a greppable string in server.log, a measurable state delta), and states what the proof does not cover.
+- No token, key or secret value is written into a doc, report or commit message. When the value is needed for identity, cite the file:line that holds it.
+
+**Companion rule** (not duplicated here): the fallback-engine / FULL-line / NO EVIDENCE bullet in `claude/cc-operating-rules.md` definition-of-done is the source of record for harness-engine discipline.
+
 ## Communication
 
 - Direct, concise. Match my energy.
@@ -644,6 +659,8 @@ is not evidence when the change lives above the engine.
 - Added 2026-12-12 from ONE-RULER2-4 / BUILD / BUILD2 / BUILD3 / MEASURE3: 11 backlog rows, 3 queue rows and 8 FALSE AS WRITTEN rows at claude/backlog.md.
 - `claude/deploy18_2026-12-12.md` — Deploy #18: ONE-RULER1 to PA at 8d54c9d; one runtime file (`cage_dynasty_web/game_bridge.py`); reload UTC 2026-12-12T18:40:20-25Z; SHA + hash + respawn + IMPORT-PATH-PROOF + landing-200 all PASS; PROOF c "[AI OVR NORMALIZE]" grep = 3 lines pre-deploy 0, post-deploy 3; §1 follow-up `rewrote 296 AI overall_rating` observed 2026-12-12T20:56:13Z; first attempt STOPPED at Step 0 console warm-check (both consoles HTTP 412), re-ran after Van warmed 47055546; browser check: nine ladders + record book at week 0, champion OVRs 73-90. (2026-12-12)
 - `claude/pinned_arm_baselines.md` — re-measured pinned seed-20261114 arm baselines (ai40, offer, neg) at HEAD 6f6c510 (2026-12-12); snap + bal sha256 only; save files not hashed (carry timestamps). Old pre-6f6c510 pins retained on disk at `outputs/ledger_base_*`. (2026-12-12)
+- `outputs/render_prep1b/REPORT.md` — RENDER-PREP1 (code commit `eee65e7`, NOT DEPLOYED): adds one saves-dir helper (`core.persistence.saves_dir`) consulted by every write path, with env `SAVES_DIR` override; new `cage_dynasty_web/wsgi_render.py` (same sys.path order as the live PA wsgi, built relative to `__file__`; prints `[BUILD-COMMIT]` from `RENDER_GIT_COMMIT` + `[SAVES-DIR]` after the app import), `cage_dynasty_web/gunicorn.conf.py` (workers=1, threads=1, timeout=120), `.python-version` (`3.13`); pins `flask==3.1.3` (PA's version per `outputs/render_census2/q2_flask_version.txt`) and `gunicorn==23.0.0`. Measured (`outputs/render_prep1`, `outputs/render_prep1b`): three pinned arms byte-identical to `claude/pinned_arm_baselines.md`; save/restart/load round trip under `SAVES_DIR=<tmp>` restored `week=3`, `fighters=298`; local gunicorn served `/`, `/new-game`, the setup wizard, and 5 `POST /advance-week` calls; app startup lines equal PA's 2026-12-12 18:40:24 block apart from `[BUILD-COMMIT]`, `[SAVES-DIR]`, and the three SECRET_KEY-fallback warning lines (local run sets `SECRET_KEY`, PA does not — see SECRET-KEY-FALLBACK-LIVE1 above). Not exercised: Render itself. PA entry point (`cage_dynasty_web/wsgi.py`) untouched. (2026-12-12)
+- `claude/backlog.md` "**Added 2026-12-12 (evening) from RENDER-CENSUS1 / CENSUS2 / PREP1 / PREP1b**" — 11 finding rows + 1 queue row (RENDER-TRIAL1) + 7 FALSE AS WRITTEN / UNVERIFIED / SUPERSEDED rows (19 total; count verified `outputs/docs_dec12b_fix4/row_count.txt`). Headlines: PA runs one uWSGI worker and stops it after ~26 h idle; SECRET-KEY-FALLBACK-LIVE1; DEPLOY-WEBHOOK-TOKEN1; RESTART-DROPS-GAME1 (nothing auto-loads); SAVE-NOT-ATOMIC1; MEM-GROWTH1 (24 MB at rest, ~6 MB/game wk 0, ~20 MB/game at week 52); NEWGAME-TIME1 (12-18 s per new game under the full engine); SAVE-SIZE1 (UNVERIFIED — engine not observed; fallback engine INFERRED from shared sys.path order); WRONG-PATH-ORDER-FALLBACK1; STEP 0 AUDIT 2026-12-12 (v4) covers all Dec-touched run dirs per-FILE with REAL ENGINE / FALLBACK / NO EVIDENCE verdicts and a CONTROL; ONE-RULER1 G2 re-run (both variants) matches saved rows byte-identical. (2026-12-12)
 Detailed ship recaps from before 2026-05-23 live in `CLAUDE_archive.md`
 at the project root. That file is for historical reference — Claude
 Code does not auto-load it. Open it manually when researching past
