@@ -401,6 +401,48 @@ Measured today:
 - **GYM-LEVEL1** [sandbox 2026-12-07, nothing shipped] — outputs/gym_level1/REPORT.md. Three candidates (A/B/C) tested in `/tmp/cd-exp-gym_level1` on seed 20261114. BASE/GARAGE wk 40 reproduces `B1_ai_dev_report` byte-identical (control PASS). A/B/C at REGIONAL and ELITE converge to identical wk 156 tracked-stat values because `potential = 75` binds tighter than those tiers' soft ceilings — `effective_ceil = min(soft_ceil, 75)` collapses to 75 on all three. Levels and taper alone did not reach the pace target in any variant (GARAGE year-1 boxing +17.29 / +20.59 / +25.33 for A / B / C). Sandbox worktree still present (`git worktree list`: `/private/tmp/cd-exp-gym_level1  b5e3c2f (detached HEAD)`); main tree unchanged.
 - **COACH-EXTEND-WINDOW1** [filed 2026-12-10, deploy #17 browser check] — extension available from week 0; consider offering only near contract end. Design call, not scheduled.
 
+**Added 2026-12-12 (late night) from FIN-PULSE-DISPLAY1** (every row cites a file under `outputs/fin_pulse_display1*/` or quoted code; one line each):
+
+- **FIN-PULSE-DISPLAY1 SHIPPED** [filed 2026-12-12, code 51d33ee, NOT DEPLOYED] — one helper `_compute_weekly_cost_terms` feeds both `_deduct_weekly_overhead` and `get_camp_finances`; `routes.py:685`, `:3424`, `:3652` read the total. MEASURED: state tuples identical pre/post over 5 cases (`outputs/fin_pulse_display1/evidence/E5_g1_tuples.txt`); raw coach-contract repr identical weeks 0-48 (`outputs/fin_pulse_display1/skipcheck/s4_diff.txt`, 0 bytes); reconciliation 84 of 84 weeks PRE and POST with 0 UNRECONCILED (`outputs/fin_pulse_display1/evidence/E2_reconciliation.txt`); rendered figures at week 6 — GARAGE 125 → 2,225 and 293w → 16w, SYNTHETIC REGIONAL+medical 2,500 → 5,475 and 6w → 2w (`outputs/fin_pulse_display1/REPORT.md` §G3); five pinned-arm hashes match (`outputs/fin_pulse_display1/g5_arms/`); template compile sweep 38/38. No change to what is charged. NOT EXERCISED: a browser; Render; a camp that reached REGIONAL by play; income paths; older saves.
+
+- **FIN-FOUR-FIGURES1** [filed 2026-12-12, READ `outputs/fin_pulse_display1_p0/` Q1/Q2] — before the fix four displayed figures on two pages (dashboard Weekly Cost and Runway; week-results Weekly Overhead and Weeks Runway) were fed `camp_overhead`.
+
+- **FIN-MEDICAL-UNDERREPORT1** [filed 2026-12-12, MEASURED `outputs/fin_pulse_display1_p0/` SYNTHETIC tier] — before the fix `get_camp_finances()` `weekly_overhead` was $4,675 against a $5,475 deduction (medical $800 omitted). Closed by FIN-PULSE-DISPLAY1 SHIPPED.
+
+- **MONEY-UNGUARDED1** [filed 2026-12-12, READ `outputs/fin_pulse_display1_p0/` Q8] — the pinned arms' `.bal` files are BookingLedger reconciliation; no pinned baseline observes `_camp_balance`. `outputs/fin_pulse_display1/harness.py` is the only money instrument.
+
+- **COACH-WALKOUT-OBS1** [filed 2026-12-12, MEASURED `outputs/fin_pulse_display1/skipcheck/` seed 20261114 no-action] — coach morale 80 at week 22, 11 at week 45; `_coach_contract` is `{}` at week 46; walkout code at `cage_dynasty_web/game_bridge.py:19355-19361`. Which of the two release reasons fired was not probed.
+
+- **SKIPPED-PAYCHECKS-ZERO1** [filed 2026-12-12, MEASURED `outputs/fin_pulse_display1/skipcheck/`; identical PRE and POST] — `_coach_contract['skipped_paychecks']` reads 0 at every week end 0-45, across 23 partial-pay weeks, while the partial-pay branch is written to add 1 (quote from `outputs/docs_fin_pulse_display1/s0_quotes.txt`) and the finance news count rises. Cause unknown. Three candidates, none measured: contract falsy at the write; a different dict object; added then consumed and reset inside the same week.
+
+- **PARTIAL-PAY-MEDICAL-OBS1** [filed 2026-12-12, READ `outputs/docs_fin_pulse_display1/s0_quotes.txt` + MEASURED C5 week 9 deduction $2,575] — on partial-pay the charge is `overhead + fighter_total` only; medical staff cost is neither charged nor recorded.
+
+- **MEDICAL-MIN-TIER1** [filed 2026-12-12, READ `outputs/fin_pulse_display1_p0/` Q4] — lowest medical option requires a REGIONAL facility; a GARAGE camp cannot hire.
+
+**False / unverified / scope**:
+
+- **`outputs/fin_pulse_display1/evidence/README.md` "70 pre + 70 post weeks checked" — FALSE AS WRITTEN** [filed 2026-12-12] — `outputs/fin_pulse_display1/evidence/E2_reconciliation.txt` shows 84 and 84.
+
+- **Phase 0 Q5 first table attributed the pre-snapshot hire write to week 1 and flagged it unreconciled** [filed 2026-12-12] — corrected bucketing in `outputs/fin_pulse_display1/evidence/E4_gate0.txt`.
+
+- **Phase 0 Q1 "`systems` `get_camp_finances` ... not consumed by the web app" — NOT CHECKED** [filed 2026-12-12].
+
+- **Build report G4 counts came from a separate probe (`outputs/fin_pulse_display1/g4_counts.py`), not from the gate runs** [filed 2026-12-12].
+
+- **REGIONAL tier was set by hand (SYNTHETIC)** [filed 2026-12-12] — the per-fighter term has only been exercised that way.
+
+- **Skip-check report's two candidate causes are INFERRED** [filed 2026-12-12] — cc does not file findings for ruling.
+
+- **Architect seat released the commit without reading `outputs/fin_pulse_display1/evidence/E1_rendering.md`** [filed 2026-12-12] — rendering rests on `outputs/fin_pulse_display1/harness.py:149` (`snap` receives `dashboard_html` and `week_results_html`) and on the E1 lines quoted in `outputs/docs_fin_pulse_display1/s0_quotes.txt`.
+
+Queue rows (not started):
+
+- **GIT-PULL-REMOVE1** [filed 2026-12-12] — remove the `/api/git-pull` route and its committed token (DEPLOY-WEBHOOK-TOKEN1). Code.
+
+- **DEPLOY-DOCS-RENDER1** [filed 2026-12-12] — rewrite the deploy rules in `CLAUDE.md` for Render. Docs.
+
+- **MONEY-BASELINE1** [filed 2026-12-12, PROPOSED by the architect seat, NOT RULED] — pin the money harness cases as a regression baseline.
+
 **Added 2026-12-12 (night) from FIN-PULSE1 Phase 0** (every row cites `outputs/fin_pulse1_p0/` or quoted code; one line each):
 
 - **FIN-PULSE1 RESULT** [filed 2026-12-12, MEASURED `outputs/fin_pulse1_p0/report_tables.txt` + READ `cage_dynasty_web/routes.py:683-686`, `cage_dynasty_web/game_bridge.py:9785-9800`] — The Financial Pulse panel's Weekly Cost is `camp_overhead` only and its Runway is `balance / camp_overhead` (`routes.py:685-686`). `get_camp_finances()` also returns `weekly_overhead` (total) and `weeks_runway`; the route does not use them. Three seeds × 6 weeks, real engine: exactly one balance write per week, at `game_bridge.py:9824`, of $2,225 / $2,325 / $2,125 respectively, while the panel figure stayed $125. Every week reconciles. Van's screen (312w at $39,050) equals $39,050 / $125. Classification: the panel does not show what the engine charges. No unaccounted balance write in the measured runs. What the engine charges, quoted from `outputs/docs_fin_pulse1/s0a_deduct.txt` (`game_bridge.py:9820`): `total = overhead + fighter_total + coach_salary + medical_cost`, deducted at `:9824 self._camp_balance -= total`. Coach salaries read from the saved artifacts (`outputs/docs_fin_pulse1/s0b_salary.txt`): seed 20261114 Antonio Martin $2,100/wk, seed 20261115 Alex Moore $2,200/wk, seed 20261116 Alex Williams $2,000/wk (weekly.json field `weekly[0].coach_salary`, populated from `get_camp_finances()`).
@@ -423,7 +465,7 @@ Measured today:
 
 Queue rows (nothing started):
 
-- **FIN-PULSE-DISPLAY1** [filed 2026-12-12, PROPOSED by the architect seat, NOT RULED] — the panel shows the total actually charged and a runway based on it. Display tier. READ, not exercised (no test game had medical staff): `get_camp_finances()` `total_weekly` at `game_bridge.py:9791` omits `medical_cost`, which the deduction at `:9820` includes, so the existing `weekly_overhead` and `weeks_runway` fields also under-report for a camp with medical staff. Not started.
+- **FIN-PULSE-DISPLAY1** [filed 2026-12-12, RULED yes by Van 2026-12-12 (architect chat)] — the panel shows the total actually charged and a runway based on it. Display tier. READ, not exercised (no test game had medical staff): `get_camp_finances()` `total_weekly` at `game_bridge.py:9791` omits `medical_cost`, which the deduction at `:9820` includes, so the existing `weekly_overhead` and `weeks_runway` fields also under-report for a camp with medical staff. Not started. — SHIPPED 51d33ee, see FIN-PULSE-DISPLAY1 SHIPPED.
 
 - **FIN-REBALANCE** [filed 2026-12-12, RULED by Van 2026-12-12 (architect chat)] — the financial numbers are looked at again after the rest of the build order is in place. Not started.
 
@@ -464,7 +506,7 @@ Not measured on Render this pass:
 
 Queue (nothing started):
 
-- **RENDER-CUTOVER** [filed 2026-12-12, OPEN — awaiting Van] — open questions for the PA→Render switch: whether to move PA saves across or start fresh on Render; whether to enable `LEGACY_CLAIM_TOKEN` on Render or leave identity as fresh-uuid; whether to remove `/api/git-pull` and its committed token (DEPLOY-WEBHOOK-TOKEN1) before cutover or after; PA switch-off date. **PA remains live at `8d54c9d` (deploy #18)** while Render runs at `c2ce952`.
+- **RENDER-CUTOVER** [filed 2026-12-12, OPEN — awaiting Van] — open questions for the PA→Render switch: whether to move PA saves across or start fresh on Render; whether to enable `LEGACY_CLAIM_TOKEN` on Render or leave identity as fresh-uuid; whether to remove `/api/git-pull` and its committed token (DEPLOY-WEBHOOK-TOKEN1) before cutover or after; PA switch-off date. **PA remains live at `8d54c9d` (deploy #18)** while Render runs at `c2ce952`. — RULED by Van 2026-12-12 (architect chat): start fresh on Render, no PA saves brought across; PA to be cancelled once the first Render code deploy is proven and `/api/git-pull` is removed. `LEGACY_CLAIM_TOKEN` stays unset for now.
 
 - **FIN-PULSE1** [filed 2026-12-12, Van-reported from the game running on Render] — the in-game dashboard's Financial Pulse panel shows weekly cost `$125` and runway `312w`; balance fell from $50,000 to $39,050 across weeks 0-6 with no purchases Van made. Observation, cause unknown. Not started. — CLASSIFIED 2026-12-12, see FIN-PULSE1 RESULT.
 
