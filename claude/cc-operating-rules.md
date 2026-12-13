@@ -72,5 +72,5 @@ DOCS RELEASE — the one RED item the architect seat may release itself (Van, 20
 - A failed gate is a STOP. "Essentially at tolerance" is a fail. A mis-specified gate is reported and replaced by ruling, never tuned around.
 - Fix the engine, not the output.
 - Wrong numbers are documented as false in CLAUDE.md, never quietly dropped.
-- Deploy is proven by `git rev-parse HEAD` match plus a Files-API grep of the running import path. commentary.py lives at narrative/commentary.py; greps against cage_dynasty_web/ for it come back empty and read as phantom.
+- Deploy is proven by `git rev-parse HEAD` match plus a Files-API grep of the running import path. commentary.py lives at narrative/commentary.py; greps against cage_dynasty_web/ for it come back empty and read as phantom. [AMENDED 2026-12-13 — host: on Render, deploy proof is the one set out in `claude/deploy_procedure.md` v2.0 and in CLAUDE.md's standing rules; the Files-API grep was the PythonAnywhere method and is history (Van, 2026-12-13: "lets go with your recs.").]
 - Never hardcode an active save or fighter name.
