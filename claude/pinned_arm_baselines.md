@@ -1,10 +1,24 @@
 # Pinned arm baselines
 
-Pin files live in `outputs/`, which git does not track; these hashes are the record. Re-measured at 6f6c510 on 2026-12-12.
+Pin files live in `outputs/`, which git does not track; these hashes are the record.
 
 Save files carry timestamps and do not hash reproducibly.
 
-## Current (6f6c510 onward; outputs/one_ruler_build3/g6_arms/{arm}.{ext})
+## Current (d20bc7c onward; outputs/worldgen_ladder1_build/pins2_run{1,2}/{arm}.{ext})
+
+Re-pinned 2026-12-14 at commit `d20bc7c` (WORLDGEN-LADDER1). Both pins2_run1 and pins2_run2 produced byte-identical files; the hashes below are the shared value. Full hashes from `outputs/worldgen_ladder1_build/_precommit.txt` P7. pins3_run1 and pins3_run2 (re-gate on the frozen tree) match the same five hashes — `outputs/worldgen_ladder1_build/_regate.txt` R4 verdict quoted as `R4 VERDICT: PASS (10 of 10 files match expected hashes)`.
+
+| arm | ext | sha256 |
+|---|---|---|
+| ai40 | snap | `94bb05d948e43a77cd30434111ce719f6a4c038b8a9dd578c42a7539b4ed0310` |
+| neg | snap | `a9fd1af584923f6bd1044b4be598429aca87ae3270fdddc90b7bf1afb54d8da4` |
+| neg | bal | `7b5a7a45bd8fdeee703b5da4be682238bb46632814f59c852e329c12a5fcbf6b` |
+| offer | snap | `a8eed69a08fd8a3c42aa9d7349426a5d3311d733a98bf48da81740194088ffd7` |
+| offer | bal | `bae66d07e1d6acd3b4180cc2f8b0f6bd5f97f90020332b8cbaad553a098c87c0` |
+
+## Superseded by d20bc7c (6f6c510..7602b06; outputs/one_ruler_build3/g6_arms/{arm}.{ext})
+
+Re-measured at 6f6c510 on 2026-12-12. Arms move by design in WORLDGEN-LADDER1 — the ladder changes world-init output, so every pinned-arm snapshot re-anchors. Kept here for reader trust; do not re-measure HEAD against these.
 
 | arm | ext | sha256 |
 |---|---|---|
