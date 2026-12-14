@@ -7907,111 +7907,10 @@ class GameBridge:
         "mental":    ["fight_iq", "composure", "heart"],
     }
 
-    # OVR4 — per-style stat weights for the OVR average. A Wrestler's
-    # OVR weights takedowns/td_defense/top_control higher than boxing.
-    # Weights >1 mean "this stat matters more for this style"; <1 means
-    # less. Average normalizes by sum of weights so result stays 0-100.
-    # Unknown styles fall through to Balanced (uniform 1.0 = flat avg,
-    # current behavior preserved). Stats not listed in a style's dict
-    # default to 1.0.
-    _STYLE_OVR_WEIGHTS = {
-        "Striker":         {"boxing":2.2,"kicks":1.8,"clinch_striking":1.4,"clinch_control":0.7,
-                            "striking_defense":1.8,"speed":1.6,"fight_iq":1.2,
-                            "composure":1.2,"chin":1.1,"cardio":1.1,
-                            "takedowns":0.6,"takedown_defense":0.8,
-                            "top_control":0.5,"submissions":0.4,"guard":0.5,
-                            "strength":0.9,"recovery":1.0,"heart":1.0},
-        "Muay Thai":       {"boxing":1.8,"kicks":2.2,"clinch_striking":2.0,"clinch_control":1.6,
-                            "striking_defense":1.6,"speed":1.4,"fight_iq":1.2,
-                            "composure":1.2,"chin":1.2,"cardio":1.3,
-                            "takedowns":0.7,"takedown_defense":0.9,
-                            "top_control":0.5,"submissions":0.4,"guard":0.5,
-                            "strength":1.0,"recovery":1.0,"heart":1.1},
-        "Karate":          {"boxing":1.6,"kicks":2.0,"striking_defense":2.0,
-                            "speed":2.0,"fight_iq":1.4,"composure":1.4,
-                            "clinch_striking":1.0,"clinch_control":0.4,"chin":1.0,"cardio":1.1,
-                            "takedowns":0.5,"takedown_defense":0.8,
-                            "top_control":0.4,"submissions":0.4,"guard":0.5,
-                            "strength":0.8,"recovery":1.0,"heart":1.0},
-        "Counter Striker": {"fight_iq":2.2,"composure":2.0,"striking_defense":2.0,
-                            "speed":1.8,"boxing":1.6,"kicks":1.2,
-                            "clinch_striking":0.8,"clinch_control":0.5,"chin":1.2,"cardio":1.1,
-                            "takedowns":0.5,"takedown_defense":0.8,
-                            "top_control":0.4,"submissions":0.4,"guard":0.5,
-                            "strength":0.8,"recovery":1.0,"heart":1.1},
-        "Point Fighter":   {"fight_iq":2.0,"composure":1.8,"speed":2.2,
-                            "striking_defense":1.8,"boxing":1.6,"kicks":1.4,
-                            "clinch_striking":0.7,"clinch_control":0.5,"chin":0.9,"cardio":1.2,
-                            "takedowns":0.5,"takedown_defense":0.7,
-                            "top_control":0.4,"submissions":0.4,"guard":0.5,
-                            "strength":0.7,"recovery":1.0,"heart":1.0},
-        "BJJ Specialist":  {"submissions":2.4,"guard":2.2,"top_control":1.6,
-                            "takedowns":1.4,"takedown_defense":1.2,
-                            "fight_iq":1.3,"composure":1.2,"cardio":1.1,
-                            "boxing":0.7,"kicks":0.5,"clinch_striking":0.8,"clinch_control":0.6,
-                            "striking_defense":0.8,"chin":1.0,
-                            "strength":1.0,"speed":0.9,"recovery":1.0,"heart":1.1},
-        "Wrestler":        {"takedowns":2.2,"takedown_defense":2.0,"top_control":1.8,
-                            "strength":1.6,"cardio":1.3,"heart":1.2,
-                            "submissions":0.9,"guard":0.8,"fight_iq":1.1,
-                            "boxing":0.8,"kicks":0.5,"clinch_striking":1.0,"clinch_control":1.4,
-                            "striking_defense":0.8,"composure":1.0,
-                            "speed":1.0,"chin":1.1,"recovery":1.1},
-        "Ground & Pound":  {"takedowns":2.0,"top_control":1.8,"strength":2.0,
-                            "boxing":1.6,"chin":1.2,"heart":1.3,"cardio":1.2,
-                            "takedown_defense":1.4,"submissions":0.7,"guard":0.7,
-                            "kicks":0.6,"clinch_striking":1.0,"clinch_control":1.0,
-                            "striking_defense":0.9,"composure":1.0,
-                            "speed":0.9,"fight_iq":1.0,"recovery":1.1},
-        "Sprawl & Brawl":  {"takedown_defense":2.2,"boxing":1.8,"chin":1.4,
-                            "heart":1.4,"strength":1.4,"striking_defense":1.6,
-                            "cardio":1.2,"takedowns":0.8,"top_control":0.8,
-                            "submissions":0.6,"guard":0.7,"kicks":1.0,
-                            "clinch_striking":1.1,"clinch_control":1.2,"composure":1.1,
-                            "speed":1.0,"fight_iq":1.1,"recovery":1.1},
-        "Judo":            {"takedowns":2.0,"top_control":1.8,"takedown_defense":1.6,
-                            "clinch_striking":1.4,"clinch_control":2.0,"strength":1.4,"guard":1.2,
-                            "submissions":1.2,"heart":1.1,"cardio":1.1,
-                            "boxing":0.8,"kicks":0.6,"striking_defense":0.9,
-                            "composure":1.0,"fight_iq":1.0,
-                            "speed":1.0,"chin":1.0,"recovery":1.0},
-        "Sambo":           {"takedowns":1.8,"submissions":1.8,"top_control":1.6,
-                            "strength":1.4,"takedown_defense":1.4,"guard":1.2,
-                            "boxing":1.2,"heart":1.2,"cardio":1.1,
-                            "kicks":0.8,"clinch_striking":1.0,"clinch_control":1.4,
-                            "striking_defense":0.9,"composure":1.0,
-                            "fight_iq":1.1,"speed":0.9,"chin":1.0,"recovery":1.0},
-        "Pressure Fighter":{"chin":2.0,"heart":2.0,"cardio":1.8,"strength":1.6,
-                            "boxing":1.6,"clinch_striking":1.4,"clinch_control":1.4,"recovery":1.3,
-                            "takedowns":0.9,"takedown_defense":1.0,
-                            "top_control":0.7,"submissions":0.6,"guard":0.7,
-                            "kicks":0.8,"striking_defense":1.0,"composure":1.2,
-                            "speed":0.9,"fight_iq":1.0},
-        "Clinch Fighter":  {"clinch_striking":2.2,"clinch_control":2.2,"takedowns":1.6,"top_control":1.6,
-                            "strength":1.6,"chin":1.4,"heart":1.4,"cardio":1.4,
-                            "takedown_defense":1.2,"boxing":1.2,"guard":0.9,
-                            "submissions":0.9,"kicks":0.8,"striking_defense":1.0,
-                            "composure":1.1,"speed":0.9,"fight_iq":1.1,"recovery":1.1},
-        "Balanced":        {},  # empty = all stats at 1.0 (flat avg)
-    }
-
-    # Legacy-name → canonical-name redirect for the weights lookup.
-    # Catches world_init.py output (Grappler, Brawler) and any
-    # FighterRecord still carrying old strings (Orthodox Boxer, etc).
-    _STYLE_OVR_ALIASES = {
-        "Orthodox Boxer":    "Striker",
-        "Kickboxer":         "Striker",
-        "Kickboxing":        "Striker",
-        "Boxing":            "Striker",
-        "Counter-Striker":   "Counter Striker",
-        "Submission Artist": "BJJ Specialist",
-        "Submissions":       "BJJ Specialist",
-        "Grappler":          "Wrestler",
-        "Grappling":         "Wrestler",
-        "Brawler":           "Pressure Fighter",
-        "MMA Hybrid":        "Balanced",
-        "Hybrid":            "Balanced",
-    }
+    # OVR-PURE1: style-weighted OVR formula and its tables now live
+    # module-level in cage_dynasty_web/ovr_pure.py. _compute_ovr
+    # delegates there; world_init's target-rating gate reaches the
+    # same function without a bridge instance.
 
     def _read_stat(self, fighter, stat) -> float:
         """Read a per-attribute stat with _fighter_data fallback.
@@ -8035,52 +7934,15 @@ class GameBridge:
         return 0.0
 
     def _compute_ovr(self, fighter) -> int:
-        """Style-weighted OVR. Weights are normalized to sum to
-        len(_TRAINABLE) so the result stays in the same 0-100
-        range as the pre-OVR4 flat average. Higher weights shift
-        emphasis toward style-relevant stats without inflating
-        or deflating the overall number.
-
-        Legacy-save guard: if fewer than 10 of 17 stats have
-        real data, preserve the saved overall_rating. Prevents
-        legacy saves (pre-Ship-#32) from having OVRs nuked by
-        missing stat data.
+        """Style-weighted OVR. Delegates to ovr_pure.compute_ovr_from_stats
+        so world_init can target the same formula without a bridge.
+        Byte-identical to pre-OVR-PURE1 behavior for every fighter.
         """
-        _TRAINABLE = [
-            # P3-4d added `power` to the physical group. Downstream
-            # _STYLE_OVR_WEIGHTS entries don't declare a weight for
-            # power — the .get(stat, 1.0) fallback at :7747 gives
-            # power weight 1.0 for every style until D14 tunes
-            # per-style weightings.
-            "strength","speed","cardio","chin","recovery","power",
-            "boxing","kicks","clinch_striking","striking_defense",
-            "takedowns","takedown_defense","top_control","submissions",
-            "guard","clinch_control","heart","fight_iq","composure",
-        ]
-
-        # Legacy-save guard: count stats with real data.
-        # Pre-Ship-#32 saves have no per-stat entries — preserve
-        # the saved overall_rating rather than computing from zeros.
-        stat_vals = [self._read_stat(fighter, s) for s in _TRAINABLE]
-        stats_with_data = sum(1 for v in stat_vals if v > 0)
-        if stats_with_data < 10:
-            return int(getattr(fighter, 'overall_rating', 65) or 65)
-
-        raw_style = str(getattr(fighter, 'fighting_style', '') or 'Balanced')
-        canonical = self._STYLE_OVR_ALIASES.get(raw_style, raw_style)
-        weights = self._STYLE_OVR_WEIGHTS.get(canonical,
-                  self._STYLE_OVR_WEIGHTS.get("Balanced", {}))
-
-        raw_weights = [weights.get(stat, 1.0) for stat in _TRAINABLE]
-        total_raw = sum(raw_weights)
-        n = len(_TRAINABLE)
-        scale = n / total_raw if total_raw > 0 else 1.0
-        normalized = [w * scale for w in raw_weights]
-
-        weighted_sum = sum(
-            v * w for v, w in zip(stat_vals, normalized)
-        )
-        return round(weighted_sum / n)
+        from ovr_pure import compute_ovr_from_stats, TRAINABLE
+        stats = {s: self._read_stat(fighter, s) for s in TRAINABLE}
+        style = getattr(fighter, 'fighting_style', '') or 'Balanced'
+        legacy = getattr(fighter, 'overall_rating', 65) or 65
+        return compute_ovr_from_stats(stats, style, legacy)
 
     # Athletic vs technical stat split. Athletic base = body capacity
     # (physiology) — builds slowly with conditioning, persists for weeks
