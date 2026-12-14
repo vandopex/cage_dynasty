@@ -51,6 +51,7 @@ USAGE:
     next_event_num = initializer.get_next_event_number()  # e.g., 106
 """
 
+import math
 import random
 from typing import Dict, List, Optional, Tuple, Any, Set
 from dataclasses import dataclass, field
@@ -62,6 +63,62 @@ try:
     from styles import generate_style_for_fighter
 except ImportError:
     generate_style_for_fighter = None
+
+# WORLDGEN-LADDER1: the pure OVR function from Stage A.
+from ovr_pure import compute_ovr_from_stats
+
+# WORLDGEN-LADDER1 F6: sport-wide generational draw — G ∈ {1..6} weights.
+_WGL_G_WEIGHTS = (12, 43, 32, 9, 3, 1)
+# WORLDGEN-LADDER1 F1: per-division K draw — K ∈ {1..5} weights.
+_WGL_K_WEIGHTS = (15, 30, 30, 17, 8)
+
+
+def _canonical_stat_defaults(attrs, skill_rating):
+    """18-of-19 TRAINABLE stats keyed by engine names, with the same
+    defaults _fighter_to_attributes applies when a key is missing.
+
+    Power is caller-owned: _fighter_to_attributes carries the pre-gen
+    power value; the target-rating gate seeds power = strength +
+    POWER_STYLE_OFFSET[style] (deterministic part of the D18 model).
+    """
+    return dict(
+        strength=attrs.get("strength", 65),
+        speed=attrs.get("speed", 65),
+        cardio=attrs.get("cardio", 70),
+        chin=attrs.get("chin", 70),
+        recovery=attrs.get("recovery", 65),
+        boxing=attrs.get("boxing", skill_rating),
+        kicks=attrs.get("kicks", skill_rating - 5),
+        clinch_striking=attrs.get("clinch", skill_rating - 5),
+        striking_defense=attrs.get("striking_defense", skill_rating - 5),
+        takedowns=attrs.get("wrestling", skill_rating),
+        takedown_defense=attrs.get("takedown_defense", skill_rating - 5),
+        top_control=attrs.get("top_control", skill_rating - 5),
+        submissions=attrs.get("submissions", skill_rating - 5),
+        guard=attrs.get("bjj", skill_rating - 5),
+        clinch_control=attrs.get("clinch_control", skill_rating - 5),
+        heart=attrs.get("heart", 60),
+        fight_iq=attrs.get("iq", 60),
+        composure=attrs.get("composure", 60),
+    )
+
+
+def _target_ovr_for(attrs, style, skill_rating):
+    """OVR the world will carry for this fighter once world-init
+    finishes. Uses _canonical_stat_defaults for 18 stats and seeds
+    power = clamp(strength + PSO[style]) — the deterministic part of
+    _add_fighter_to_state's D18 model. The ±8 noise applied at
+    persistence contributes up to ~0.5 OVR for most styles; the
+    within-1 iteration budget absorbs it.
+    """
+    stats = _canonical_stat_defaults(attrs, skill_rating)
+    try:
+        from core.types import POWER_STYLE_OFFSET as _PSO
+        _pso = _PSO.get(style, 0)
+    except ImportError:
+        _pso = 0
+    stats["power"] = max(20, min(95, stats["strength"] + _pso))
+    return compute_ovr_from_stats(stats, style)
 
 
 # ============================================================================
@@ -414,6 +471,16 @@ class GeneratedFighter:
     # Stored so _persist_fighter_to_gs can prepend it as the first
     # trait in _fdata['traits'].
     template_name: Optional[str] = None
+
+    # WORLDGEN-LADDER1 provenance. role ∈ {None,"K_EST","K_RIS","NON_K"};
+    # generational = True when picked by F6; target_rating is the OVR
+    # target the iterative shift aimed at; creating_path is
+    # "world_init" (main loop) or "replacement_prospect" (post-retire
+    # spawn). Written through _add_fighter_to_state into _fighter_data.
+    role: Optional[str] = None
+    generational: bool = False
+    target_rating: Optional[int] = None
+    creating_path: str = "world_init"
 
 
 @dataclass
@@ -1318,17 +1385,32 @@ class FighterGenerator:
         skill_tier: str = "average",
         age_range: Tuple[int, int] = (22, 35),
         amateur_bonus: int = 0,
+        role: Optional[str] = None,
+        generational: bool = False,
+        creating_path: str = "world_init",
     ) -> GeneratedFighter:
-        """Generate a complete fighter with popularity"""
-        
+        """Generate a complete fighter with popularity.
+
+        WORLDGEN-LADDER1: role ∈ {None, "K_EST", "K_RIS", "NON_K"}
+        anchors age + rating target + potential band per F1–F6.
+        role=None is dead in the production call tree (every
+        pro-creation site now passes a role); it is kept so sign_amateur
+        and any CLI caller still works.
+        """
         country = self.generate_country()
         name = self.generate_name(country)
-        age = random.randint(*age_range)
-        
+        # WORLDGEN-LADDER1 F2/F3 — role sets the age band.
+        if role == "K_EST":
+            age = random.randint(26, 31)
+        elif role == "K_RIS":
+            age = random.randint(20, 25)
+        else:
+            age = random.randint(*age_range)
+
         # Physical stats based on weight class
         weight_range = WEIGHT_CLASS_RANGES[weight_class]
         weight = random.uniform(weight_range[0], weight_range[1])
-        
+
         # Height correlates with weight class
         height_base = {
             "Strawweight": 160, "Flyweight": 165, "Bantamweight": 170,
@@ -1337,51 +1419,116 @@ class FighterGenerator:
         }
         height = height_base[weight_class] + random.randint(-5, 8)
         reach = height + random.randint(-3, 10)
-        
+
         # GENERATOR1 PHASE B — layered generation per spec §1.
-        # generate_attributes now takes weight_class for CLASS_OFFSETS.
         attributes = self.generate_attributes(skill_tier, weight_class)
 
-        # PHASE B §2 template layer — 12% of fighters. Applied to attrs
-        # in place BEFORE overall calc so the identity trait actually
-        # shapes the fighter. F2: tier-relative anchors — pass tier_center
-        # so spike/dump anchors respect tier caps (Van August ruling).
+        # PHASE B §2 template layer — 12% of fighters.
         template_name = self._phase_b_pick_template(weight_class)
         if template_name:
             _tier_center = self._PHASE_B_TIER_CENTERS.get(skill_tier, 52.5)
             self._phase_b_apply_template(
                 attributes, template_name, _tier_center)
 
-        # Calculate overall skill rating (post-template)
+        # Working skill_rating = flat mean of generator stats (pre-OVR),
+        # used by _canonical_stat_defaults as the fallback for stats a
+        # template path might not have filled.
         skill_rating = sum(attributes.values()) // len(attributes)
 
-        # PHASE B §4 — STYLE DERIVED FROM THE BUILD.
-        # Template fighters get the template's implied style;
-        # non-template fighters get argmax over family scores;
-        # country/camp survive as tiebreak only.
+        # PHASE B §4 — style derived from the build.
         style = self._phase_b_derive_style(
             attributes, template_name, country)
         stance = random.choices(self.STANCES, weights=[70, 25, 5], k=1)[0]
-        
-        # Calculate starting popularity based on tier
+
+        # WORLDGEN-LADDER1 F2/F3/F5 — pick target OVR by role.
+        target_rating: Optional[int] = None
+        if role == "K_EST":
+            if generational and random.random() < 0.5:
+                target_rating = random.randint(86, 89)
+            else:
+                target_rating = random.randint(80, 85)
+        elif role == "K_RIS":
+            target_rating = random.randint(58, 72)
+        elif role == "NON_K":
+            if creating_path == "replacement_prospect":
+                # Replacement prospects created during pre-gen: narrow
+                # uniform 48–59 (F5).
+                target_rating = random.randint(48, 59)
+            else:
+                # F5 split (Pass 2 N3): 45% / 30% / 25%.
+                _r = random.random()
+                if _r < 0.45:
+                    target_rating = random.randint(48, 56)
+                elif _r < 0.75:
+                    target_rating = random.randint(58, 68)
+                else:
+                    target_rating = random.randint(70, 76)
+
+        # F6 — iterate until the pure OVR lands within 1 of target.
+        # Shift every generator stat by delta each pass; clamp per
+        # Phase B at [20, 95]. Up to 6 passes.
+        if target_rating is not None:
+            for _ in range(6):
+                current = _target_ovr_for(attributes, style, skill_rating)
+                delta = target_rating - current
+                if abs(delta) <= 1:
+                    break
+                for _k in list(attributes.keys()):
+                    attributes[_k] = max(20, min(95, int(attributes[_k]) + delta))
+                skill_rating = sum(attributes.values()) // len(attributes)
+            # Final skill_rating = OVR (what AI OVR NORMALIZE will set).
+            skill_rating = _target_ovr_for(attributes, style, skill_rating)
+        else:
+            # Legacy path (no role) — preserve old behavior.
+            skill_rating = sum(attributes.values()) // len(attributes)
+
         popularity = calculate_starting_popularity(skill_tier, amateur_bonus)
 
-        # Potential ceiling — age-weighted grade pick (Elite/High/Average/
-        # Limited per game_start.POTENTIAL_GRADES), then random within band.
-        # Floored at skill_rating + 3 so the ceiling never lands below
-        # current OVR for already-skilled fighters (avoids "you're past
-        # your potential" incoherence for elite-tier world-init fighters).
-        if age <= 24:
-            grade_weights = [10, 20, 40, 30]   # Elite, High, Average, Limited
-        elif age <= 27:
-            grade_weights = [5, 20, 45, 30]
+        # WORLDGEN-LADDER1 F4 — potential ceiling by role.
+        if role in ("K_EST", "K_RIS"):
+            if generational:
+                potential_ceiling = random.randint(87, 93)
+            else:
+                potential_ceiling = random.randint(80, 86)
+        elif role == "NON_K":
+            # Age-weighted grade pick, two top bands replaced by 74–79.
+            if age <= 24:
+                grade_weights = [10, 20, 40, 30]
+            elif age <= 27:
+                grade_weights = [5, 20, 45, 30]
+            else:
+                grade_weights = [0, 10, 50, 40]
+            grade_bands = [(74, 79), (74, 79), (68, 77), (55, 66)]
+            ceil_min, ceil_max = random.choices(
+                grade_bands, weights=grade_weights, k=1)[0]
+            roll = random.randint(ceil_min, ceil_max)
+            # "potential >= rating + 1, kept inside the fighter's own band":
+            # lower the rating when the +1 floor would push potential >79.
+            if skill_rating + 1 > 79:
+                lowered = 79 - 1
+                _delta = lowered - skill_rating
+                for _k in list(attributes.keys()):
+                    attributes[_k] = max(20, min(95, int(attributes[_k]) + _delta))
+                skill_rating = _target_ovr_for(attributes, style, skill_rating)
+            potential_ceiling = max(roll, skill_rating + 1)
+            potential_ceiling = min(79, potential_ceiling)
+            if potential_ceiling < skill_rating + 1:
+                # Band collapsed at the top — stay strictly above rating.
+                potential_ceiling = skill_rating + 1
         else:
-            grade_weights = [0, 10, 50, 40]    # No Elite for older
-        grade_bands = [(90, 97), (79, 87), (68, 77), (55, 66)]
-        ceil_min, ceil_max = random.choices(grade_bands, weights=grade_weights, k=1)[0]
-        potential_ceiling = max(random.randint(ceil_min, ceil_max),
-                                 skill_rating + 3)
-        potential_ceiling = min(99, potential_ceiling)
+            # role is None: the legacy age-weighted path.
+            if age <= 24:
+                grade_weights = [10, 20, 40, 30]
+            elif age <= 27:
+                grade_weights = [5, 20, 45, 30]
+            else:
+                grade_weights = [0, 10, 50, 40]
+            grade_bands = [(90, 97), (79, 87), (68, 77), (55, 66)]
+            ceil_min, ceil_max = random.choices(
+                grade_bands, weights=grade_weights, k=1)[0]
+            potential_ceiling = max(
+                random.randint(ceil_min, ceil_max), skill_rating + 3)
+            potential_ceiling = min(99, potential_ceiling)
 
         gf = GeneratedFighter(
             fighter_id=str(uuid.uuid4())[:8],
@@ -1395,16 +1542,17 @@ class FighterGenerator:
             attributes=attributes,
             style=style,
             stance=stance,
-            skill_rating=skill_rating,
+            skill_rating=int(skill_rating),
             skill_tier=skill_tier,
-            potential_ceiling=potential_ceiling,
+            potential_ceiling=int(potential_ceiling),
             popularity=popularity,
-            template_name=template_name,  # Phase B — identity trait source
+            template_name=template_name,
+            role=role,
+            generational=generational,
+            target_rating=target_rating,
+            creating_path=creating_path,
         )
         # PHASE B §5 VALIDATION INVARIANT (100% pass gate).
-        # If a template was assigned, the fighter's stats must be
-        # consistent with the template's promises. Assert here; raise
-        # if invariant fails so the gate can measure violations.
         self._phase_b_validate_fighter(gf)
         return gf
 
@@ -2077,35 +2225,14 @@ class HistorySimulator:
                     _sj_style_val = _SJ_FS[_sj_style_key]
                 else:
                     _sj_style_val = _sj_style_raw
+            # WORLDGEN-LADDER1: shared with the target-rating gate via
+            # _canonical_stat_defaults (18 of 19 stats + defaults).
+            _stats = _canonical_stat_defaults(fighter.attributes, _rating)
+            _stats["power"] = _pow_val
             attrs = FighterAttributes(
                 fighter_id=fighter.fighter_id,
                 name=fighter.name,
-                # Physical (6) — P3-4d added power
-                strength=fighter.attributes.get("strength", 65),
-                speed=fighter.attributes.get("speed", 65),
-                cardio=fighter.attributes.get("cardio", 70),
-                chin=fighter.attributes.get("chin", 70),
-                recovery=fighter.attributes.get("recovery", 65),
-                power=_pow_val,
-                # Striking (4)
-                boxing=fighter.attributes.get("boxing", _rating),
-                kicks=fighter.attributes.get("kicks", _rating - 5),
-                clinch_striking=fighter.attributes.get("clinch", _rating - 5),
-                striking_defense=fighter.attributes.get("striking_defense", _rating - 5),
-                # Grappling (5)
-                takedowns=fighter.attributes.get("wrestling", _rating),
-                takedown_defense=fighter.attributes.get("takedown_defense", _rating - 5),
-                top_control=fighter.attributes.get("top_control", _rating - 5),
-                submissions=fighter.attributes.get("submissions", _rating - 5),
-                guard=fighter.attributes.get("bjj", _rating - 5),
-                # Clinch (1)
-                clinch_control=fighter.attributes.get("clinch_control", _rating - 5),
-                # Mental (3)
-                heart=fighter.attributes.get("heart", 60),
-                # generate_attributes:1000 writes key "iq"; the iq→fight_iq
-                # remap happens only in the downstream fdata block (:2970).
-                fight_iq=fighter.attributes.get("iq", 60),
-                composure=fighter.attributes.get("composure", 60),
+                **_stats,
                 # STYLE1 ONE-JUDGE: pass the stored label to the engine.
                 fighting_style=_sj_style_val,
             )
@@ -3162,6 +3289,9 @@ class HistorySimulator:
                 weight_class=weight_class,
                 skill_tier="developing",
                 age_range=(21, 25),
+                role="NON_K",
+                generational=False,
+                creating_path="replacement_prospect",
             )
         except Exception:
             return
@@ -3256,15 +3386,63 @@ class WorldInitializer:
         self._history_sim: Optional[HistorySimulator] = None
     
     def generate_fighters(self) -> None:
-        """Generate all fighters for the promotion"""
-        
+        """Generate all fighters for the promotion.
+
+        WORLDGEN-LADDER1 F1/F2/F6 — per division pre-plan K roles
+        (K_EST / K_RIS) before any fighter is generated, then run a
+        sport-wide G lottery to mark generational fighters (≤3 per
+        division). Non-K fighters get role NON_K.
+        """
+
         print("Generating fighters...")
-        
+
+        # Division plan: wc -> (num_fighters, roles[i])
+        div_counts: Dict[str, int] = {}
+        plan: Dict[str, List[str]] = {}
+        all_k_slots: List[Tuple[str, int]] = []
         for weight_class in WEIGHT_CLASSES:
             min_fighters, max_fighters = FIGHTERS_PER_DIVISION[weight_class]
             num_fighters = random.randint(min_fighters, max_fighters)
-            
+            div_counts[weight_class] = num_fighters
+            # F1: pick K ∈ {1..5}
+            K = random.choices(
+                [1, 2, 3, 4, 5], weights=list(_WGL_K_WEIGHTS), k=1)[0]
+            K = min(K, num_fighters)
+            # F2: pick K distinct slots; ceil(K/2) ESTABLISHED
+            k_slots = random.sample(range(num_fighters), K)
+            n_est = min(K, math.ceil(K / 2))
+            est_idx = set(random.sample(k_slots, n_est))
+            roles: List[str] = ["NON_K"] * num_fighters
+            for idx in k_slots:
+                roles[idx] = "K_EST" if idx in est_idx else "K_RIS"
+                all_k_slots.append((weight_class, idx))
+            plan[weight_class] = roles
+
+        # F6 — sport-wide G ∈ {1..6}, cap 3 per division.
+        generational_mask: Set[Tuple[str, int]] = set()
+        if all_k_slots:
+            G = random.choices(
+                [1, 2, 3, 4, 5, 6], weights=list(_WGL_G_WEIGHTS), k=1)[0]
+            G = min(G, len(all_k_slots))
+            shuffled = list(all_k_slots)
+            random.shuffle(shuffled)
+            per_div_count: Dict[str, int] = {}
+            picked = 0
+            for wc, idx in shuffled:
+                if picked >= G:
+                    break
+                if per_div_count.get(wc, 0) >= 3:
+                    continue
+                generational_mask.add((wc, idx))
+                per_div_count[wc] = per_div_count.get(wc, 0) + 1
+                picked += 1
+
+        for weight_class in WEIGHT_CLASSES:
+            num_fighters = div_counts[weight_class]
+            roles = plan[weight_class]
+
             for i in range(num_fighters):
+                role = roles[i]
                 # Vary skill tiers across division
                 if i < 3:
                     tier = "elite"
@@ -3274,7 +3452,7 @@ class WorldInitializer:
                     tier = "good"
                 else:
                     tier = random.choice(["average", "developing"])
-                
+
                 # Vary age based on tier
                 if tier in ("elite", "top"):
                     age_range = (26, 34)
@@ -3282,11 +3460,14 @@ class WorldInitializer:
                     age_range = (24, 32)
                 else:
                     age_range = (21, 30)
-                
+
                 fighter = self.fighter_gen.generate_fighter(
                     weight_class=weight_class,
                     skill_tier=tier,
                     age_range=age_range,
+                    role=role,
+                    generational=(weight_class, i) in generational_mask,
+                    creating_path="world_init",
                 )
 
                 # Body frame — gaussian-distributed size relative to class
@@ -3904,6 +4085,12 @@ class WorldInitializer:
                     _fdata['takedown_defense'] + _tdd_bonus)
             _fdata['age'] = int(fighter.age)
             _fdata['country'] = str(fighter.country)
+            # WORLDGEN-LADDER1 provenance is NOT written into game
+            # state. role / generational / target_rating /
+            # creating_path live only on the in-memory GeneratedFighter;
+            # harness scripts wrap generate_fighter from outside to
+            # observe them. Shipped code does not persist test
+            # bookkeeping into _fighter_data.
             # Per-fighter potential ceiling — read by the training loop
             # (_diminishing_gain) and the AI dev loop (_advance_ai_fighter_
             # training). Fall back to skill_rating+8 for any fighter that
@@ -3972,6 +4159,60 @@ class WorldInitializer:
             if 'ovr_at_signing' not in _fdata:
                 _fdata['ovr_at_signing'] = int(fighter.skill_rating)
                 _fdata['week_signed'] = 0
+
+            # WORLDGEN-LADDER1 final-lock — shift _fdata stats so the
+            # pure OVR on the stats the world will actually hold (incl.
+            # the ±8 power noise above and the clinch/TDD bonuses) lands
+            # within 1 of target. Skipped when the fighter carries no
+            # target (legacy callers).
+            _ladder_target = getattr(fighter, 'target_rating', None)
+            _ladder_role = getattr(fighter, 'role', None)
+            if _ladder_target is not None:
+                _ladder_style = getattr(fighter, 'style', '') or 'Balanced'
+                _is_gen_now = getattr(fighter, 'generational', False)
+                # B3 hard bounds + pot +1 floor inside band.
+                #   NON_K          : 48 ≤ rating ≤ 76
+                #   K_EST non-gen  : rating ≤ 85  (band max 86; pot = rating+1 fits)
+                #   K_EST gen      : rating ≤ 92  (band max 93)
+                #   K_RIS / else   : no additional cap
+                if _ladder_role == "K_EST" and not _is_gen_now:
+                    _bound_lo, _bound_hi = 0, 85
+                elif _ladder_role == "K_EST" and _is_gen_now:
+                    _bound_lo, _bound_hi = 0, 92
+                elif _ladder_role == "NON_K":
+                    _bound_lo, _bound_hi = 48, 76
+                else:
+                    _bound_lo, _bound_hi = 0, 99
+                # Acceptable window = (target ±1) ∩ bounds.
+                _acc_lo = max(_ladder_target - 1, _bound_lo)
+                _acc_hi = min(_ladder_target + 1, _bound_hi)
+                _aim = (_acc_lo + _acc_hi) // 2
+                # Iterate.
+                from ovr_pure import TRAINABLE as _WGL_T, compute_ovr_from_stats as _wgl_ovr
+                for _ in range(6):
+                    _cur_stats = {s: _fdata.get(s, 0) for s in _WGL_T}
+                    _cur_ovr = _wgl_ovr(_cur_stats, _ladder_style)
+                    if _acc_lo <= _cur_ovr <= _acc_hi:
+                        break
+                    _delta = _aim - _cur_ovr
+                    for s in _WGL_T:
+                        if s in _fdata:
+                            _fdata[s] = max(20, min(95, int(_fdata[s]) + _delta))
+                # Potential — hold the +1 floor inside the role's band.
+                # Generational fighters (either K_EST or K_RIS) live in the
+                # 87-93 band from generate_fighter; non-generational K in 80-86.
+                _final_ovr = _wgl_ovr({s: _fdata.get(s, 0) for s in _WGL_T}, _ladder_style)
+                _pot = _fdata.get('potential')
+                _is_gen = getattr(fighter, 'generational', False)
+                if _pot is not None:
+                    if _ladder_role in ("K_EST", "K_RIS"):
+                        if _is_gen:
+                            _pot = min(93, max(_pot, _final_ovr + 1))
+                        else:
+                            _pot = min(86, max(_pot, _final_ovr + 1))
+                    elif _ladder_role == "NON_K":
+                        _pot = min(79, max(_pot, _final_ovr + 1))
+                    _fdata['potential'] = int(_pot)
 
             self.game_state._fighter_data[fighter.fighter_id] = _fdata
 
