@@ -73,6 +73,18 @@ _WGL_G_WEIGHTS = (12, 43, 32, 9, 3, 1)
 _WGL_K_WEIGHTS = (15, 30, 30, 17, 8)
 
 
+def draw_k() -> int:
+    """LADDER1b Stage A — per-division K draw. Weights kept at
+    _WGL_K_WEIGHTS; one random.choices call per invocation."""
+    return random.choices([1, 2, 3, 4, 5], weights=list(_WGL_K_WEIGHTS), k=1)[0]
+
+
+def draw_g() -> int:
+    """LADDER1b Stage A — sport-wide generational G draw. Weights kept at
+    _WGL_G_WEIGHTS; one random.choices call per invocation."""
+    return random.choices([1, 2, 3, 4, 5, 6], weights=list(_WGL_G_WEIGHTS), k=1)[0]
+
+
 def _canonical_stat_defaults(attrs, skill_rating):
     """18-of-19 TRAINABLE stats keyed by engine names, with the same
     defaults _fighter_to_attributes applies when a key is missing.
@@ -476,7 +488,8 @@ class GeneratedFighter:
     # generational = True when picked by F6; target_rating is the OVR
     # target the iterative shift aimed at; creating_path is
     # "world_init" (main loop) or "replacement_prospect" (post-retire
-    # spawn). Written through _add_fighter_to_state into _fighter_data.
+    # spawn). Lives on the in-memory GeneratedFighter only — shipped
+    # code does not persist test bookkeeping into _fighter_data.
     role: Optional[str] = None
     generational: bool = False
     target_rating: Optional[int] = None
@@ -3405,8 +3418,7 @@ class WorldInitializer:
             num_fighters = random.randint(min_fighters, max_fighters)
             div_counts[weight_class] = num_fighters
             # F1: pick K ∈ {1..5}
-            K = random.choices(
-                [1, 2, 3, 4, 5], weights=list(_WGL_K_WEIGHTS), k=1)[0]
+            K = draw_k()
             K = min(K, num_fighters)
             # F2: pick K distinct slots; ceil(K/2) ESTABLISHED
             k_slots = random.sample(range(num_fighters), K)
@@ -3421,8 +3433,7 @@ class WorldInitializer:
         # F6 — sport-wide G ∈ {1..6}, cap 3 per division.
         generational_mask: Set[Tuple[str, int]] = set()
         if all_k_slots:
-            G = random.choices(
-                [1, 2, 3, 4, 5, 6], weights=list(_WGL_G_WEIGHTS), k=1)[0]
+            G = draw_g()
             G = min(G, len(all_k_slots))
             shuffled = list(all_k_slots)
             random.shuffle(shuffled)
