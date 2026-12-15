@@ -4,7 +4,19 @@ Pin files live in `outputs/`, which git does not track; these hashes are the rec
 
 Save files carry timestamps and do not hash reproducibly.
 
-## Current (d20bc7c onward; outputs/worldgen_ladder1_build/pins2_run{1,2}/{arm}.{ext})
+## Current (9c26a8e onward; outputs/ladder1b_build/round2/r5/pins/run{1,2}/{arm}.{ext} and outputs/ladder1b_build/commit/g3_pins/{arm}.{ext})
+
+Re-pinned 2026-12-14 at commit `9c26a8e` (LADDER1b). Two Round 2 runs (`r5/pins/run1`, `r5/pins/run2`) plus the Commit-G3 run (`commit/g3_pins/`) all produced byte-identical files; the hashes below are the shared value. Section 10 of `claude/ladder1b_filing_2026-12-14.md`.
+
+| arm | ext | sha256 |
+|---|---|---|
+| ai40 | snap | `3fe3cac43cc4ef3273d56d8da5a5107841509349bf52b7dbaa5e4daa770c2e37` |
+| neg | snap | `7932ab94f1a464f914c9a8c8a472a38892cf092763bd21e1d839a9ca55426aaa` |
+| neg | bal | `1fc84ce8f63c8b165d1f6c12377839a740df71d1c0f4fbdb48d41da2f8a7c59a` |
+| offer | snap | `32ca5056bd4becac858f998a3f2f59ee36dfecdd125276b5b5dc9dec6788a7ed` |
+| offer | bal | `db10e49a2d4e3d2c596ab5c4a8fb1e00ce71c7dbf17323a215f21cfcfdae17a8` |
+
+## Superseded by 9c26a8e (d20bc7c..3d1a335; outputs/worldgen_ladder1_build/pins2_run{1,2}/{arm}.{ext})
 
 Re-pinned 2026-12-14 at commit `d20bc7c` (WORLDGEN-LADDER1). Both pins2_run1 and pins2_run2 produced byte-identical files; the hashes below are the shared value. Full hashes from `outputs/worldgen_ladder1_build/_precommit.txt` P7. pins3_run1 and pins3_run2 (re-gate on the frozen tree) match the same five hashes — `outputs/worldgen_ladder1_build/_regate.txt` R4 verdict quoted as `R4 VERDICT: PASS (10 of 10 files match expected hashes)`.
 
