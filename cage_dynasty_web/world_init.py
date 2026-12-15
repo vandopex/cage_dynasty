@@ -1480,11 +1480,18 @@ class FighterGenerator:
         # F6 — iterate until the pure OVR lands within 1 of target.
         # Shift every generator stat by delta each pass; clamp per
         # Phase B at [20, 95]. Up to 6 passes.
+        #
+        # LADDER1b Stage B: K_EST fighters must land at rating ≥ 80
+        # AT CREATION. Pre-fix, target=80 with current=79 satisfied
+        # |delta|≤1 and exited; 20 of 276 K_EST pooled 20 seeds landed
+        # at 79 (gate0 _summary.txt). The floor goes in the break
+        # condition — no post-hoc bump.
+        _role_floor = 80 if role == "K_EST" else None
         if target_rating is not None:
             for _ in range(6):
                 current = _target_ovr_for(attributes, style, skill_rating)
                 delta = target_rating - current
-                if abs(delta) <= 1:
+                if abs(delta) <= 1 and (_role_floor is None or current >= _role_floor):
                     break
                 for _k in list(attributes.keys()):
                     attributes[_k] = max(20, min(95, int(attributes[_k]) + delta))
@@ -4183,13 +4190,13 @@ class WorldInitializer:
                 _is_gen_now = getattr(fighter, 'generational', False)
                 # B3 hard bounds + pot +1 floor inside band.
                 #   NON_K          : 48 ≤ rating ≤ 76
-                #   K_EST non-gen  : rating ≤ 85  (band max 86; pot = rating+1 fits)
-                #   K_EST gen      : rating ≤ 92  (band max 93)
+                #   K_EST non-gen  : 80 ≤ rating ≤ 85  (LADDER1b B: floor 80)
+                #   K_EST gen      : 80 ≤ rating ≤ 92
                 #   K_RIS / else   : no additional cap
                 if _ladder_role == "K_EST" and not _is_gen_now:
-                    _bound_lo, _bound_hi = 0, 85
+                    _bound_lo, _bound_hi = 80, 85
                 elif _ladder_role == "K_EST" and _is_gen_now:
-                    _bound_lo, _bound_hi = 0, 92
+                    _bound_lo, _bound_hi = 80, 92
                 elif _ladder_role == "NON_K":
                     _bound_lo, _bound_hi = 48, 76
                 else:
