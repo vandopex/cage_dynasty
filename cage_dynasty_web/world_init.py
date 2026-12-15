@@ -1502,7 +1502,27 @@ class FighterGenerator:
             # Legacy path (no role) — preserve old behavior.
             skill_rating = sum(attributes.values()) // len(attributes)
 
-        popularity = calculate_starting_popularity(skill_tier, amateur_bonus)
+        # LADDER1b Stage C — popularity band is picked from the rating the
+        # fighter has when creation finishes (Van ruling 2026-12-14). The
+        # six TIER_STARTING_POPULARITY bands keep their (lo, hi) values;
+        # the T2 mapping decides which band the fighter draws from.
+        # Round 2 R1 — replacement prospects keep today's behavior: band
+        # from the passed skill_tier. Only world-creation fighters pick
+        # band from rating.
+        if creating_path == "replacement_prospect":
+            popularity = calculate_starting_popularity(skill_tier, amateur_bonus)
+        else:
+            if skill_rating >= 80:
+                _pop_tier = "elite"
+            elif skill_rating >= 70:
+                _pop_tier = "top"
+            elif skill_rating >= 58:
+                _pop_tier = "good"
+            elif skill_rating >= 52:
+                _pop_tier = "average"
+            else:
+                _pop_tier = "developing"
+            popularity = calculate_starting_popularity(_pop_tier, amateur_bonus)
 
         # WORLDGEN-LADDER1 F4 — potential ceiling by role.
         if role in ("K_EST", "K_RIS"):
