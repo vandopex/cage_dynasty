@@ -336,6 +336,36 @@ TIER_STARTING_POPULARITY = {
     "novice": (3, 10),      # Debut level
 }
 
+# Ordinary (NON_K) age at world creation. One normal draw per fighter
+# with rejection outside [NON_K_AGE_MIN, NON_K_AGE_MAX]. NON_K_AGE_MEAN
+# plus NON_K_AGE_DIV_SHIFT[weight_class] gives the per-division centre.
+NON_K_AGE_MEAN = 30.0
+NON_K_AGE_STDEV = 3.5
+NON_K_AGE_MIN = 20
+NON_K_AGE_MAX = 39
+NON_K_AGE_DIV_SHIFT = {
+    "Strawweight":        -1.0,
+    "Flyweight":          -1.0,
+    "Bantamweight":       -1.0,
+    "Featherweight":      -0.5,
+    "Lightweight":         0.0,
+    "Welterweight":        0.0,
+    "Middleweight":        0.5,
+    "Light Heavyweight":   1.0,
+    "Heavyweight":         1.5,
+}
+
+def _draw_non_k_age_normal(weight_class: str) -> int:
+    """One normal draw for an ordinary fighter's age at world creation.
+    Mean = NON_K_AGE_MEAN + div shift; stdev = NON_K_AGE_STDEV; integer;
+    rejected and redrawn if outside [NON_K_AGE_MIN, NON_K_AGE_MAX]."""
+    mu = NON_K_AGE_MEAN + NON_K_AGE_DIV_SHIFT.get(weight_class, 0.0)
+    while True:
+        a = int(round(random.gauss(mu, NON_K_AGE_STDEV)))
+        if NON_K_AGE_MIN <= a <= NON_K_AGE_MAX:
+            return a
+
+
 # Popularity changes from fight results
 POPULARITY_WIN = (2, 4)              # Base win
 POPULARITY_FINISH_BONUS = (3, 5)     # KO/TKO/SUB bonus (added to win)
@@ -1333,17 +1363,17 @@ class FighterGenerator:
         for stat in attrs:
             attrs[stat] = max(20, min(95, int(attrs[stat])))
 
-    def generate_attributes(self, skill_tier: str,
+    def generate_attributes(self, tier_mean: float,
                              weight_class: str = "Lightweight") -> Dict[str, int]:
         """GENERATOR1 Phase B — 3-layer variance decomposition per
         spec §1. See _PHASE_B_* class constants for family map + sigmas.
 
-        Signature back-compatible: `weight_class` defaulted to
-        Lightweight for callers that predate Phase B (only the
-        `_fighter_to_attributes` fallback path calls this without a
-        weight_class — that path is dormant per T1 census).
+        Called by FighterGenerator.generate_fighter, which passes
+        tier_mean as a float derived from the fighter's planned rating
+        (target_rating). The `weight_class` default of "Lightweight"
+        is kept for the unit tests; no production caller relies on it.
         """
-        tier_mean = self._PHASE_B_TIER_CENTERS.get(skill_tier, 52.5)
+        tier_mean = float(tier_mean)
         tier_center = tier_mean + random.gauss(0, self._PHASE_B_SIGMA_TIER)
 
         # One family-offset draw per family (shared across all stats
@@ -1401,6 +1431,7 @@ class FighterGenerator:
         role: Optional[str] = None,
         generational: bool = False,
         creating_path: str = "world_init",
+        age: Optional[int] = None,
     ) -> GeneratedFighter:
         """Generate a complete fighter with popularity.
 
@@ -1412,13 +1443,18 @@ class FighterGenerator:
         """
         country = self.generate_country()
         name = self.generate_name(country)
-        # WORLDGEN-LADDER1 F2/F3 — role sets the age band.
-        if role == "K_EST":
-            age = random.randint(26, 31)
-        elif role == "K_RIS":
-            age = random.randint(20, 25)
-        else:
-            age = random.randint(*age_range)
+        # Age by role. K_EST / K_RIS use role-specific bands.
+        # NON_K world-creation age is drawn by the caller
+        # (generate_fighters) from the ordinary-age distribution and
+        # passed in via `age`. Replacement prospects and the role=None
+        # legacy path fall back to `age_range`.
+        if age is None:
+            if role == "K_EST":
+                age = random.randint(26, 31)
+            elif role == "K_RIS":
+                age = random.randint(20, 25)
+            else:
+                age = random.randint(*age_range)
 
         # Physical stats based on weight class
         weight_range = WEIGHT_CLASS_RANGES[weight_class]
@@ -1433,26 +1469,8 @@ class FighterGenerator:
         height = height_base[weight_class] + random.randint(-5, 8)
         reach = height + random.randint(-3, 10)
 
-        # GENERATOR1 PHASE B — layered generation per spec §1.
-        attributes = self.generate_attributes(skill_tier, weight_class)
-
-        # PHASE B §2 template layer — 12% of fighters.
-        template_name = self._phase_b_pick_template(weight_class)
-        if template_name:
-            _tier_center = self._PHASE_B_TIER_CENTERS.get(skill_tier, 52.5)
-            self._phase_b_apply_template(
-                attributes, template_name, _tier_center)
-
-        # Working skill_rating = flat mean of generator stats (pre-OVR),
-        # used by _canonical_stat_defaults as the fallback for stats a
-        # template path might not have filled.
-        skill_rating = sum(attributes.values()) // len(attributes)
-
-        # PHASE B §4 — style derived from the build.
-        style = self._phase_b_derive_style(
-            attributes, template_name, country)
-        stance = random.choices(self.STANCES, weights=[70, 25, 5], k=1)[0]
-
+        # Pick the planned rating (target_rating) before Phase B so the
+        # variance is centred on it, not on a slot label.
         # WORLDGEN-LADDER1 F2/F3/F5 — pick target OVR by role.
         target_rating: Optional[int] = None
         if role == "K_EST":
@@ -1477,7 +1495,32 @@ class FighterGenerator:
                 else:
                     target_rating = random.randint(70, 76)
 
+        # Centre of Phase B's variance: the planned rating when known,
+        # the pool mean when there's no plan (role=None callers).
+        _tier_mean = float(target_rating) if target_rating is not None else self._PHASE_B_POOL_MEAN
+
+        # GENERATOR1 PHASE B — layered generation per spec §1.
+        attributes = self.generate_attributes(_tier_mean, weight_class)
+
+        # PHASE B §2 template layer — 12% of fighters.
+        template_name = self._phase_b_pick_template(weight_class)
+        if template_name:
+            _tier_center = _tier_mean
+            self._phase_b_apply_template(
+                attributes, template_name, _tier_center)
+
+        # Working skill_rating = flat mean of generator stats (pre-OVR),
+        # used by _canonical_stat_defaults as the fallback for stats a
+        # template path might not have filled.
+        skill_rating = sum(attributes.values()) // len(attributes)
+
+        # PHASE B §4 — style derived from the build.
+        style = self._phase_b_derive_style(
+            attributes, template_name, country)
+        stance = random.choices(self.STANCES, weights=[70, 25, 5], k=1)[0]
+
         # F6 — iterate until the pure OVR lands within 1 of target.
+        # target_rating was derived above so attrs could be centred on it.
         # Shift every generator stat by delta each pass; clamp per
         # Phase B at [20, 95]. Up to 6 passes.
         #
@@ -1583,7 +1626,7 @@ class FighterGenerator:
             style=style,
             stance=stance,
             skill_rating=int(skill_rating),
-            skill_tier=skill_tier,
+            skill_tier="",
             potential_ceiling=int(potential_ceiling),
             popularity=popularity,
             template_name=template_name,
@@ -1822,7 +1865,9 @@ class FighterGenerator:
         pred = cls._PHASE_B_TEMPLATE_INVARIANTS.get(tn)
         if pred is None:
             return
-        tc = cls._PHASE_B_TIER_CENTERS.get(gf.skill_tier, 52.5)
+        # Read the planned rating, not any slot label.
+        _tr = getattr(gf, "target_rating", None)
+        tc = float(_tr) if _tr is not None else cls._PHASE_B_POOL_MEAN
         if not pred(gf.attributes, tc):
             # Non-fatal: harness inspects the flag rather than crash
             setattr(gf, '_phase_b_invariant_violated', True)
@@ -3481,29 +3526,17 @@ class WorldInitializer:
 
             for i in range(num_fighters):
                 role = roles[i]
-                # Vary skill tiers across division
-                if i < 3:
-                    tier = "elite"
-                elif i < 8:
-                    tier = "top"
-                elif i < 15:
-                    tier = "good"
-                else:
-                    tier = random.choice(["average", "developing"])
-
-                # Vary age based on tier
-                if tier in ("elite", "top"):
-                    age_range = (26, 34)
-                elif tier == "good":
-                    age_range = (24, 32)
-                else:
-                    age_range = (21, 30)
+                # No slot-driven tier or age range. Ordinary (NON_K)
+                # world-creation fighters draw an age from the normal
+                # distribution anchored on NON_K_AGE_MEAN plus a
+                # division shift. Established / rising keep their
+                # role-specific bands inside generate_fighter.
+                _age_for_call = _draw_non_k_age_normal(weight_class) if role == "NON_K" else None
 
                 fighter = self.fighter_gen.generate_fighter(
                     weight_class=weight_class,
-                    skill_tier=tier,
-                    age_range=age_range,
                     role=role,
+                    age=_age_for_call,
                     generational=(weight_class, i) in generational_mask,
                     creating_path="world_init",
                 )
