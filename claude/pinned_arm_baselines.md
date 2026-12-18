@@ -4,7 +4,21 @@ Pin files live in `outputs/`, which git does not track; these hashes are the rec
 
 Save files carry timestamps and do not hash reproducibly.
 
-## Current (9c26a8e onward; outputs/ladder1b_build/round2/r5/pins/run{1,2}/{arm}.{ext} and outputs/ladder1b_build/commit/g3_pins/{arm}.{ext})
+## Current (8aa7010 onward; outputs/pin_repro1/p_hs0_run{1,2}/{arm}.{ext} and outputs/pin_repro2/p_hs0_fresh/{arm}.{ext})
+
+Re-pinned 2026-12-17 at commit `8aa7010` (WORLDGEN-CLEANUP1 commit 1). Seed 20261114. Three separate runs produced byte-identical files; the hashes below are the shared value. Section 7 of `claude/worldgen_cleanup_c1_filing_2026-12-17.md`.
+
+PROCEDURE, REQUIRED: every pin run starts Python with `PYTHONHASHSEED=0` set on the command line or exported by the calling shell. The pin scripts do not set it, and setting it inside a running script has no effect. A run without it does not reproduce and is void. The 2026-12-14 values in the next block were produced the same way, through wrapper scripts that export it, and reproduced on 2026-12-17 at `9c26a8e` and at `c66da20`.
+
+| arm | ext | sha256 |
+|---|---|---|
+| ai40 | snap | `03659cee253c3693b141999a049ec1b10f146740a707215e03397e73c970289f` |
+| neg | snap | `a15060df74bf8de2f3ef347789260aeea1151da5a964dfcc794d5dd57782af71` |
+| neg | bal | `e8d6b0db36b19e5b59ef6addcaced3e804e3da9c2466b886ff6a17c9d4404e73` |
+| offer | snap | `006e0a6b43e5eb9e64c2fc60a6a8daad3e46bbd631e1173aba50565b4b08703f` |
+| offer | bal | `5a0afaa20ee989d67040b6c8bd759d6f7907042e8017d3356fa24732de9b66c7` |
+
+## Superseded 2026-12-17 (9c26a8e to 8aa7010; outputs/ladder1b_build/round2/r5/pins/run{1,2}/{arm}.{ext} and outputs/ladder1b_build/commit/g3_pins/{arm}.{ext})
 
 Re-pinned 2026-12-14 at commit `9c26a8e` (LADDER1b). Two Round 2 runs (`r5/pins/run1`, `r5/pins/run2`) plus the Commit-G3 run (`commit/g3_pins/`) all produced byte-identical files; the hashes below are the shared value. Section 10 of `claude/ladder1b_filing_2026-12-14.md`.
 
