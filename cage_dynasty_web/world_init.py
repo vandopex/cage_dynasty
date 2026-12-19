@@ -1187,7 +1187,8 @@ class FighterGenerator:
                                  template_name: str,
                                  tier_center: float,
                                  templates: Optional[Dict] = None,
-                                 family_map: Optional[Dict] = None
+                                 family_map: Optional[Dict] = None,
+                                 clamp_hi: Optional[int] = None
                                  ) -> None:
         """Apply template mods in place BEFORE clamp. F2 tier-relative
         anchoring: spike stats ≥ tier_center + 15; dump stats ≤
@@ -1202,12 +1203,13 @@ class FighterGenerator:
         """
         _templates = templates if templates is not None else cls._PHASE_B_TEMPLATES
         _family_map = family_map if family_map is not None else cls._PHASE_B_FAMILY_ASSIGN
+        _clamp_hi = clamp_hi if clamp_hi is not None else _cb.STAT_CLAMP_HI
         t = _templates[template_name]
 
         # Tier-relative anchors
-        spike_floor = max(_cb.STAT_CLAMP_LO, min(_cb.STAT_CLAMP_HI, int(round(
+        spike_floor = max(_cb.STAT_CLAMP_LO, min(_clamp_hi, int(round(
             tier_center + cls._PHASE_B_SPIKE_ANCHOR_DELTA))))
-        dump_ceiling = max(_cb.STAT_CLAMP_LO, min(_cb.STAT_CLAMP_HI, int(round(
+        dump_ceiling = max(_cb.STAT_CLAMP_LO, min(_clamp_hi, int(round(
             tier_center - cls._PHASE_B_DUMP_ANCHOR_DELTA))))
 
         # Stat-level spike mods
@@ -1242,9 +1244,10 @@ class FighterGenerator:
                         new_val = min(new_val, dump_ceiling)
                     attrs[stat] = new_val
 
-        # Re-clamp all stats 20-95
+        # Re-clamp all stats to [STAT_CLAMP_LO, clamp_hi]. Pro passes 99;
+        # amateur callsite (default) uses the register's STAT_CLAMP_HI (= 95).
         for stat in attrs:
-            attrs[stat] = max(_cb.STAT_CLAMP_LO, min(_cb.STAT_CLAMP_HI, int(attrs[stat])))
+            attrs[stat] = max(_cb.STAT_CLAMP_LO, min(_clamp_hi, int(attrs[stat])))
 
     def generate_attributes(self, tier_mean: float,
                              weight_class: str = "Lightweight") -> Dict[str, int]:
@@ -1257,7 +1260,9 @@ class FighterGenerator:
         is kept for the unit tests; no production caller relies on it.
         """
         tier_mean = float(tier_mean)
-        tier_center = tier_mean + random.gauss(0, self._PHASE_B_SIGMA_TIER)
+        # World creation + replacement prospects use WORLD_SIGMA_TIER (0).
+        # Amateurs still read self._PHASE_B_SIGMA_TIER (= 8.5 via register).
+        tier_center = tier_mean + random.gauss(0, _cb.WORLD_SIGMA_TIER)
 
         # One family-offset draw per family (shared across all stats
         # in that family).
@@ -1270,7 +1275,7 @@ class FighterGenerator:
         class_offsets = self._phase_b_class_offsets(weight_class)
 
         def _clamp(v: float) -> int:
-            return max(_cb.STAT_CLAMP_LO, min(_cb.STAT_CLAMP_HI, int(round(v))))
+            return max(_cb.STAT_CLAMP_LO, min(_cb.WORLD_STAT_CLAMP_HI, int(round(v))))
 
         attributes: Dict[str, int] = {}
 
@@ -1282,10 +1287,12 @@ class FighterGenerator:
                  + random.gauss(0, self._PHASE_B_SIGMA_STAT))
             attributes[stat] = _clamp(v)
 
-        # 2 lottery stats — tier-independent, class-flat, no family
-        # coupling (spec §1b: durability + will don't follow skill).
+        # Chin + heart — blended toward talent with the gift share.
+        #   value = GIFT_SHARE * talent + (1 - GIFT_SHARE) * pool_mean
+        #           + gauss(0, sigma_stat)
         for stat in self._PHASE_B_LOTTERY_STATS:
-            v = (self._PHASE_B_POOL_MEAN
+            v = (_cb.GIFT_SHARE * tier_mean
+                 + (1 - _cb.GIFT_SHARE) * self._PHASE_B_POOL_MEAN
                  + random.gauss(0, self._PHASE_B_SIGMA_STAT))
             attributes[stat] = _clamp(v)
 
@@ -1349,31 +1356,24 @@ class FighterGenerator:
             _cb.HEIGHT_NOISE_LO, _cb.HEIGHT_NOISE_HI)
         reach = height + random.randint(_cb.REACH_NOISE_LO, _cb.REACH_NOISE_HI)
 
-        # Pick the planned rating (target_rating) before Phase B so the
-        # variance is centred on it, not on a slot label.
-        # WORLDGEN-LADDER1 F2/F3/F5 — pick target OVR by role.
-        target_rating: Optional[int] = None
+        # Talent (planned rating): one bell draw per fighter per role, redrawn
+        # if outside the role's limits. The TALENT_BELL table in the register
+        # folds in the aim shifts. No coin flip; no 45/30/25 split.
+        target_rating: Optional[float] = None
+        _bell_role_key: Optional[str] = None
         if role == "K_EST":
-            if generational and random.random() < _cb.K_EST_GEN_HI_BAND_PROB:
-                target_rating = random.randint(_cb.K_EST_TARGET_GEN_LO, _cb.K_EST_TARGET_GEN_HI)
-            else:
-                target_rating = random.randint(_cb.K_EST_TARGET_NONGEN_LO, _cb.K_EST_TARGET_NONGEN_HI)
+            _bell_role_key = "generational" if generational else "established"
         elif role == "K_RIS":
-            target_rating = random.randint(_cb.K_RIS_TARGET_LO, _cb.K_RIS_TARGET_HI)
+            _bell_role_key = "rising"
         elif role == "NON_K":
-            if creating_path == "replacement_prospect":
-                # Replacement prospects created during pre-gen: narrow
-                # uniform 48–59 (F5).
-                target_rating = random.randint(_cb.REP_PROSPECT_TARGET_LO, _cb.REP_PROSPECT_TARGET_HI)
-            else:
-                # F5 split (Pass 2 N3): 45% / 30% / 25%.
-                _r = random.random()
-                if _r < _cb.NON_K_BAND1_PROB_CUM:
-                    target_rating = random.randint(_cb.NON_K_BAND1_LO, _cb.NON_K_BAND1_HI)
-                elif _r < _cb.NON_K_BAND2_PROB_CUM:
-                    target_rating = random.randint(_cb.NON_K_BAND2_LO, _cb.NON_K_BAND2_HI)
-                else:
-                    target_rating = random.randint(_cb.NON_K_BAND3_LO, _cb.NON_K_BAND3_HI)
+            _bell_role_key = "replacement" if creating_path == "replacement_prospect" else "ordinary"
+        if _bell_role_key is not None:
+            _bm, _bs, _blo, _bhi = _cb.TALENT_BELL[_bell_role_key]
+            while True:
+                _v = random.gauss(_bm, _bs)
+                if _blo <= _v <= _bhi:
+                    target_rating = _v
+                    break
 
         # Centre of Phase B's variance: the planned rating when known,
         # the pool mean when there's no plan (role=None callers).
@@ -1382,12 +1382,14 @@ class FighterGenerator:
         # GENERATOR1 PHASE B — layered generation per spec §1.
         attributes = self.generate_attributes(_tier_mean, weight_class)
 
-        # PHASE B §2 template layer — 12% of fighters.
+        # PHASE B §2 template layer — 12% of fighters. World creation +
+        # replacement prospects clamp template-modified stats to 99.
         template_name = self._phase_b_pick_template(weight_class)
         if template_name:
             _tier_center = _tier_mean
             self._phase_b_apply_template(
-                attributes, template_name, _tier_center)
+                attributes, template_name, _tier_center,
+                clamp_hi=_cb.WORLD_STAT_CLAMP_HI)
 
         # Working skill_rating = flat mean of generator stats (pre-OVR),
         # used by _canonical_stat_defaults as the fallback for stats a
@@ -1399,31 +1401,29 @@ class FighterGenerator:
             attributes, template_name, country)
         stance = random.choices(self.STANCES, weights=list(_cb.STANCE_WEIGHTS), k=1)[0]
 
-        # F6 — iterate until the pure OVR lands within 1 of target.
-        # target_rating was derived above so attrs could be centred on it.
-        # Shift every generator stat by delta each pass; clamp per
-        # Phase B at [20, 95]. Up to 6 passes.
-        #
-        # LADDER1b Stage B: K_EST fighters must land at rating ≥ 80
-        # AT CREATION. Pre-fix, target=80 with current=79 satisfied
-        # |delta|≤1 and exited; 20 of 276 K_EST pooled 20 seeds landed
-        # at 79 (gate0 _summary.txt). The floor goes in the break
-        # condition — no post-hoc bump.
-        _role_floor = _cb.F6_K_EST_FLOOR if role == "K_EST" else None
-        if target_rating is not None:
-            for _ in range(_cb.F6_MAX_PASSES):
-                current = _target_ovr_for(attributes, style, skill_rating)
-                delta = target_rating - current
-                if abs(delta) <= 1 and (_role_floor is None or current >= _role_floor):
-                    break
-                for _k in list(attributes.keys()):
-                    attributes[_k] = max(_cb.STAT_CLAMP_LO, min(_cb.STAT_CLAMP_HI, int(attributes[_k]) + delta))
-                skill_rating = sum(attributes.values()) // len(attributes)
-            # Final skill_rating = OVR (what AI OVR NORMALIZE will set).
-            skill_rating = _target_ovr_for(attributes, style, skill_rating)
-        else:
-            # Legacy path (no role) — preserve old behavior.
-            skill_rating = sum(attributes.values()) // len(attributes)
+        # Power rolled once per fighter, AFTER templates, using the rolled
+        # strength and three independent dials. No style offset.
+        #   power = POWER_STRENGTH_SHARE*strength
+        #         + (1 - POWER_STRENGTH_SHARE) * (GIFT_SHARE*talent
+        #                                           + (1 - GIFT_SHARE)*pool_mean)
+        #         + POWER_CLASS_OFFSET_SHARE*class_strength_offset
+        #         + gauss(0, PHASE_B_SIGMA_STAT)
+        # Clamped to [POWER_CLAMP_LO, POWER_CLAMP_HI].
+        _wc_offsets_for_power = FighterGenerator._phase_b_class_offsets(weight_class)
+        _talent_blend = (_cb.GIFT_SHARE * _tier_mean
+                         + (1 - _cb.GIFT_SHARE) * _cb.PHASE_B_POOL_MEAN)
+        _power_center = (
+            _cb.POWER_STRENGTH_SHARE * attributes.get('strength', _cb.PHASE_B_POOL_MEAN)
+            + (1 - _cb.POWER_STRENGTH_SHARE) * _talent_blend
+            + _cb.POWER_CLASS_OFFSET_SHARE * _wc_offsets_for_power.get('strength', 0)
+        )
+        attributes['power'] = max(_cb.POWER_CLAMP_LO, min(_cb.POWER_CLAMP_HI,
+            int(round(_power_center + random.gauss(0, _cb.PHASE_B_SIGMA_STAT)))))
+        # Rating is the game formula on the rolled stats (step 6 rule).
+        _landed_stats = _canonical_stat_defaults(
+            attributes, sum(attributes.values()) // len(attributes))
+        _landed_stats['power'] = int(attributes['power'])
+        skill_rating = compute_ovr_from_stats(_landed_stats, style)
 
         # LADDER1b Stage C — popularity band is picked from the rating the
         # fighter has when creation finishes (Van ruling 2026-12-14). The
@@ -1447,14 +1447,21 @@ class FighterGenerator:
                 _pop_tier = "developing"
             popularity = calculate_starting_popularity(_pop_tier, amateur_bonus)
 
-        # WORLDGEN-LADDER1 F4 — potential ceiling by role.
+        # Potential — one roll inside the role's band, then
+        #   potential = max(roll, rating + 1); if that exceeds the role's cap,
+        #   potential = rating + 1.
         if role in ("K_EST", "K_RIS"):
             if generational:
-                potential_ceiling = random.randint(_cb.K_GEN_POT_LO, _cb.K_GEN_POT_HI)
+                _pot_roll = random.randint(_cb.K_GEN_POT_LO, _cb.K_GEN_POT_HI)
+                _role_pot_cap = _cb.K_GEN_POT_HI
             else:
-                potential_ceiling = random.randint(_cb.K_NONGEN_POT_LO, _cb.K_NONGEN_POT_HI)
+                _pot_roll = random.randint(_cb.K_NONGEN_POT_LO, _cb.K_NONGEN_POT_HI)
+                _role_pot_cap = _cb.K_NONGEN_POT_HI
+            potential_ceiling = max(_pot_roll, int(skill_rating) + 1)
+            if potential_ceiling > _role_pot_cap:
+                potential_ceiling = int(skill_rating) + 1
         elif role == "NON_K":
-            # Age-weighted grade pick, two top bands replaced by 74–79.
+            # Age-weighted grade pick for the roll band.
             if age <= _cb.NON_K_AGE_YOUNG_BOUND:
                 grade_weights = list(_cb.NON_K_GRADE_WEIGHTS_YOUNG)
             elif age <= _cb.NON_K_AGE_MID_BOUND:
@@ -1464,20 +1471,10 @@ class FighterGenerator:
             grade_bands = list(_cb.NON_K_GRADE_BANDS)
             ceil_min, ceil_max = random.choices(
                 grade_bands, weights=grade_weights, k=1)[0]
-            roll = random.randint(ceil_min, ceil_max)
-            # "potential >= rating + 1, kept inside the fighter's own band":
-            # lower the rating when the +1 floor would push potential >79.
-            if skill_rating + 1 > _cb.NON_K_POTENTIAL_CAP:
-                lowered = _cb.NON_K_POTENTIAL_CAP - 1
-                _delta = lowered - skill_rating
-                for _k in list(attributes.keys()):
-                    attributes[_k] = max(_cb.STAT_CLAMP_LO, min(_cb.STAT_CLAMP_HI, int(attributes[_k]) + _delta))
-                skill_rating = _target_ovr_for(attributes, style, skill_rating)
-            potential_ceiling = max(roll, skill_rating + 1)
-            potential_ceiling = min(_cb.NON_K_POTENTIAL_CAP, potential_ceiling)
-            if potential_ceiling < skill_rating + 1:
-                # Band collapsed at the top — stay strictly above rating.
-                potential_ceiling = skill_rating + 1
+            _pot_roll = random.randint(ceil_min, ceil_max)
+            potential_ceiling = max(_pot_roll, int(skill_rating) + 1)
+            if potential_ceiling > _cb.NON_K_POTENTIAL_CAP:
+                potential_ceiling = int(skill_rating) + 1
         else:
             # role is None: the legacy age-weighted path.
             if age <= _cb.NON_K_AGE_YOUNG_BOUND:
@@ -3856,75 +3853,11 @@ class WorldInitializer:
                 # 5 remap keys unchanged.
                 _canonical = _canonical_remap.get(_key, _key)
                 _fdata[_canonical] = int(_val)
-            # D18 POWER MODEL (Van 2026-09-05). Single source of the
-            # style offset: world-gen power = strength + PSO[style] +
-            # noise(±8), clamped [20,95]. Was pre-D18: independent
-            # tier roll in generate_attributes + offset add here (C23);
-            # power ended up strength-uncorrelated, so the style offset
-            # was swamped by per-style skill-tier distribution at
-            # aggregate scale (Sprawl & Brawl +6 read below BJJ
-            # Specialist −8; documented C23 rider). D18 unifies onto
-            # the bridge's load-time derivation shape — reconstruction
-            # narrower band (±3 crc32-seeded, deterministic per fid),
-            # generation wider band (±8 uniform, one-time roll). Same
-            # formula everywhere else — one model for the field.
-            # Legacy load-time derivation at
-            # game_bridge._make_fighter_attrs._a_power_derived stays.
-            #
-            # NB: GeneratedFighter's attribute is `.style`, not
-            # `.fighting_style` — the C23 persist-time offset code (and
-            # sibling clinch_control / style-training blocks at :3128
-            # and :3142) uses `getattr(fighter, 'fighting_style', '')`
-            # which returns '' → the offset was inert since C23. P5-B1
-            # filed this as a BURIED FINDING; D18 uses the correct
-            # attribute so the offset actually applies. Sibling sites
-            # left untouched (single-purpose scope).
-            # Route POWER_STYLE_OFFSET through the creation-bands register.
-            _pw_off = _cb.POWER_STYLE_OFFSET.get(getattr(fighter, 'style', ''), 0)
-            _strength_for_power = _fdata.get('strength', _cb.D18_STRENGTH_FALLBACK)
-            _fdata['power'] = max(_cb.POWER_CLAMP_LO, min(_cb.POWER_CLAMP_HI,
-                _strength_for_power + _pw_off + random.randint(_cb.D18_POWER_NOISE_LO, _cb.D18_POWER_NOISE_HI)))
-            # Style-based clinch_control bonus (Ship A — clinch_control as
-            # 18th stat). Fighters whose style centers on grip dominance
-            # start with above-baseline clinch_control.
-            # STYLECOHERENCE1 (P5-B2, BF-1 site 2): attribute read fixed
-            # (.fighting_style → .style; the pre-fix getattr returned ''
-            # so the bonus never applied). Behavior kept behind
-            # STYLE_CLINCH_BONUS_ENABLED (default False) — flipping it on
-            # is a separate ship with its own before/after readings, per
-            # C22 rule (a). Reads a fresh module attr each call so runtime
-            # flag flips propagate for probes.
-            _style_clinch_bonus = _cb.STYLE_CLINCH_BONUS_TABLE
-            try:
-                import window_registry as _wreg_sc
-                _sc_on = _wreg_sc.STYLE_CLINCH_BONUS_ENABLED
-            except Exception:
-                _sc_on = False
-            _bonus = _style_clinch_bonus.get(
-                getattr(fighter, 'style', ''), 0) if _sc_on else 0
-            if _bonus and 'clinch_control' in _fdata:
-                _fdata['clinch_control'] = min(_cb.STYLE_CLINCH_BONUS_CAP,
-                    _fdata['clinch_control'] + _bonus)
-            # Style-based takedown_defense bonus. Muay Thai needs TDD so
-            # their counter-knee superpower on failed shots actually fires;
-            # without it wrestlers complete takedowns before the clinch
-            # game develops.
-            # STYLECOHERENCE1 (P5-B2, BF-1 site 3): attribute read fixed
-            # and behavior gated behind STYLE_TDD_BONUS_ENABLED (default
-            # False). P5-B1 filing named this "training modifier" — code
-            # correction: it's a world-gen TDD bonus, not a training-loop
-            # modifier.
-            _style_tdd_bonus = _cb.STYLE_TDD_BONUS_TABLE
-            try:
-                import window_registry as _wreg_td
-                _td_on = _wreg_td.STYLE_TDD_BONUS_ENABLED
-            except Exception:
-                _td_on = False
-            _tdd_bonus = _style_tdd_bonus.get(
-                getattr(fighter, 'style', ''), 0) if _td_on else 0
-            if _tdd_bonus and 'takedown_defense' in _fdata:
-                _fdata['takedown_defense'] = min(_cb.STYLE_TDD_BONUS_CAP,
-                    _fdata['takedown_defense'] + _tdd_bonus)
+            # Power was rolled at generate_attributes-time (post-template,
+            # pre-persist); the canonical-remap loop above already copied it
+            # into _fdata. Nothing re-writes it here — the D18 model, the
+            # style clinch bonus, and the style takedown-defense bonus were
+            # all removed. "Nothing writes to a stat after its roll."
             _fdata['age'] = int(fighter.age)
             _fdata['country'] = str(fighter.country)
             # WORLDGEN-LADDER1 provenance is NOT written into game
@@ -4002,60 +3935,8 @@ class WorldInitializer:
                 _fdata['ovr_at_signing'] = int(fighter.skill_rating)
                 _fdata['week_signed'] = 0
 
-            # WORLDGEN-LADDER1 final-lock — shift _fdata stats so the
-            # pure OVR on the stats the world will actually hold (incl.
-            # the ±8 power noise above and the clinch/TDD bonuses) lands
-            # within 1 of target. Skipped when the fighter carries no
-            # target (legacy callers).
-            _ladder_target = getattr(fighter, 'target_rating', None)
-            _ladder_role = getattr(fighter, 'role', None)
-            if _ladder_target is not None:
-                _ladder_style = getattr(fighter, 'style', '') or 'Balanced'
-                _is_gen_now = getattr(fighter, 'generational', False)
-                # B3 hard bounds + pot +1 floor inside band.
-                #   NON_K          : 48 ≤ rating ≤ 76
-                #   K_EST non-gen  : 80 ≤ rating ≤ 85  (LADDER1b B: floor 80)
-                #   K_EST gen      : 80 ≤ rating ≤ 92
-                #   K_RIS / else   : no additional cap
-                if _ladder_role == "K_EST" and not _is_gen_now:
-                    _bound_lo, _bound_hi = _cb.FINAL_LOCK_K_EST_NONGEN_LO, _cb.FINAL_LOCK_K_EST_NONGEN_HI
-                elif _ladder_role == "K_EST" and _is_gen_now:
-                    _bound_lo, _bound_hi = _cb.FINAL_LOCK_K_EST_GEN_LO, _cb.FINAL_LOCK_K_EST_GEN_HI
-                elif _ladder_role == "NON_K":
-                    _bound_lo, _bound_hi = _cb.FINAL_LOCK_NON_K_LO, _cb.FINAL_LOCK_NON_K_HI
-                else:
-                    _bound_lo, _bound_hi = _cb.FINAL_LOCK_OTHER_LO, _cb.FINAL_LOCK_OTHER_HI
-                # Acceptable window = (target ±1) ∩ bounds.
-                _acc_lo = max(_ladder_target - 1, _bound_lo)
-                _acc_hi = min(_ladder_target + 1, _bound_hi)
-                _aim = (_acc_lo + _acc_hi) // _cb.FINAL_LOCK_MIDPOINT_DENOM
-                # Iterate.
-                from ovr_pure import TRAINABLE as _WGL_T, compute_ovr_from_stats as _wgl_ovr
-                for _ in range(_cb.FINAL_LOCK_MAX_PASSES):
-                    _cur_stats = {s: _fdata.get(s, 0) for s in _WGL_T}
-                    _cur_ovr = _wgl_ovr(_cur_stats, _ladder_style)
-                    if _acc_lo <= _cur_ovr <= _acc_hi:
-                        break
-                    _delta = _aim - _cur_ovr
-                    for s in _WGL_T:
-                        if s in _fdata:
-                            _fdata[s] = max(_cb.FINAL_LOCK_STAT_CLAMP_LO, min(_cb.FINAL_LOCK_STAT_CLAMP_HI, int(_fdata[s]) + _delta))
-                # Potential — hold the +1 floor inside the role's band.
-                # Generational fighters (either K_EST or K_RIS) live in the
-                # 87-93 band from generate_fighter; non-generational K in 80-86.
-                _final_ovr = _wgl_ovr({s: _fdata.get(s, 0) for s in _WGL_T}, _ladder_style)
-                _pot = _fdata.get('potential')
-                _is_gen = getattr(fighter, 'generational', False)
-                if _pot is not None:
-                    if _ladder_role in ("K_EST", "K_RIS"):
-                        if _is_gen:
-                            _pot = min(_cb.FINAL_LOCK_POT_CAP_K_GEN, max(_pot, _final_ovr + 1))
-                        else:
-                            _pot = min(_cb.FINAL_LOCK_POT_CAP_K_NONGEN, max(_pot, _final_ovr + 1))
-                    elif _ladder_role == "NON_K":
-                        _pot = min(_cb.FINAL_LOCK_POT_CAP_NON_K, max(_pot, _final_ovr + 1))
-                    _fdata['potential'] = int(_pot)
-
+            # Final-lock removed. The potential cap rule (step 6) was applied
+            # inside generate_fighter already; nothing shifts stats here.
             self.game_state._fighter_data[fighter.fighter_id] = _fdata
 
     def _update_division_state(self, weight_class: str) -> None:

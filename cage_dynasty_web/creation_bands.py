@@ -1,31 +1,20 @@
-"""Creation-bands register (C2a + C2a Round 2).
+"""Creation-bands register.
 
-Every tunable number that shapes fighter creation at world creation and
-at replacement-prospect time, named, in one place. No value changes —
-this module records what the generator already does. Values are copied
-verbatim from world_init.py and core/types.py (power offset).
+Every tunable number that shapes fighter creation — world creation and
+replacement prospects, and the handful of values the amateur path still
+reads through this file — named, in one place. Values are set to the
+current build; tuning any of them changes the creation output.
 
-Reading model: world_init.py imports from here by name. The
-POWER_STYLE_OFFSET table is imported from core.types inside this module
-and re-exported — world_init reads it through creation_bands, never
-from core.types directly.
+Reading model: `cage_dynasty_web/world_init.py` imports every tunable
+by name through this module. The power-by-style table in `core/types.py`
+is not touched by this register and is not re-exported here; the live
+build no longer reads it from any creation site.
 
 See claude/creation_bands_register.md for the per-entry plain-English
-descriptions, site (world / replacement), kind (dial / plumbing), and
-read counts.
-
-OUT OF SCOPE: amateurs, game_start.py setup prospects, any live-play
-behaviour.
+descriptions, site codes (world / replacement / amateurs / world +
+replacement), kind codes (dial / plumbing) and read counts.
 """
 from __future__ import annotations
-
-try:
-    from core.types import POWER_STYLE_OFFSET as _PSO  # type: ignore
-except ImportError:  # pragma: no cover - CLI/stub shape
-    _PSO = {}
-
-# Re-export (do not copy).
-POWER_STYLE_OFFSET = _PSO
 
 # ============================================================================
 # 1. DIVISION PLAN — how many fighters per weight class and the K/G lotteries
@@ -58,8 +47,6 @@ GENERATIONAL_CAP_PER_DIVISION = 3
 # F2: ceil(K / K_EST_HALF_DENOM) of the K slots are ESTABLISHED (50/50 split
 # between established and rising inside the K count).
 K_EST_HALF_DENOM = 2
-# Final-lock midpoint denominator: _aim = (acc_lo + acc_hi) // FINAL_LOCK_MIDPOINT_DENOM.
-FINAL_LOCK_MIDPOINT_DENOM = 2
 
 # ============================================================================
 # 2. NON_K AGE — world creation (ordinary fighters)
@@ -83,7 +70,7 @@ NON_K_AGE_DIV_SHIFT = {
 NON_K_AGE_DIV_SHIFT_DEFAULT = 0.0
 
 # ============================================================================
-# 3. K-ROLE AGES and TARGET-RATING BANDS (generate_fighter)
+# 3. K-ROLE AGES and TALENT CURVES (generate_fighter)
 # ============================================================================
 
 # Age ranges.
@@ -95,28 +82,29 @@ K_RIS_AGE_HI = 25
 LEGACY_AGE_LO = 22
 LEGACY_AGE_HI = 35
 
-# Generational K_EST roll: 50% chance of the higher band (86..89); else 80..85.
-K_EST_GEN_HI_BAND_PROB = 0.5
-K_EST_TARGET_GEN_LO = 86
-K_EST_TARGET_GEN_HI = 89
-K_EST_TARGET_NONGEN_LO = 80
-K_EST_TARGET_NONGEN_HI = 85
-K_RIS_TARGET_LO = 58
-K_RIS_TARGET_HI = 72
+# Talent (planned rating) bell draw per role for world creation and
+# replacement prospects. One gauss draw per fighter, redrawn if outside the
+# limits. Means and limits already carry the aim shifts measured in C2b R2.
+# Each entry: (mean, sd, lo, hi).
+TALENT_BELL = {
+    "established":   (85.5, 2.5, 80.5, 92.5),
+    "generational":  (89.0, 2.0, 84.5, 93.5),
+    "rising":        (65.5, 4.5, 55.5, 76.5),
+    "ordinary":      (59.5, 8.0, 43.5, 79.5),
+    "replacement":   (51.5, 3.5, 44.0, 60.0),
+}
 
-# Replacement prospects: narrow uniform 48..59 (F5).
-REP_PROSPECT_TARGET_LO = 48
-REP_PROSPECT_TARGET_HI = 59
+# Talent's share inside the "gift blend" used by chin, heart and the
+# talent-pool term of the power roll. 1 - GIFT_SHARE is the pool-mean's
+# share of the same blend.
+GIFT_SHARE = 0.5
 
-# NON_K world-creation split (F5 Pass 2 N3): 45% band1 / 30% band2 / 25% band3.
-NON_K_BAND1_PROB_CUM = 0.45
-NON_K_BAND2_PROB_CUM = 0.75
-NON_K_BAND1_LO = 48
-NON_K_BAND1_HI = 56
-NON_K_BAND2_LO = 58
-NON_K_BAND2_HI = 68
-NON_K_BAND3_LO = 70
-NON_K_BAND3_HI = 76
+# Weight on the fighter's own strength inside the power roll.
+# 1 - POWER_STRENGTH_SHARE is the weight the gift blend carries.
+POWER_STRENGTH_SHARE = 0.5
+
+# Weight on the weight-class strength offset inside the power roll.
+POWER_CLASS_OFFSET_SHARE = 0.5
 
 # ============================================================================
 # 4. HEIGHT, REACH, WEIGHT (generate_fighter)
@@ -155,13 +143,7 @@ FIGHTER_ID_SLICE_LEN = 8
 STANCE_WEIGHTS = (70, 25, 5)  # Orthodox / Southpaw / Switch
 
 # ============================================================================
-# 7. F6 TARGET-RATING SHIFT LOOP (generate_fighter)
-# ============================================================================
-F6_MAX_PASSES = 6
-F6_K_EST_FLOOR = 80  # K_EST must land at rating >= 80 at creation.
-
-# ============================================================================
-# 8. POPULARITY-TIER MAPPING FROM RATING (generate_fighter, post-F6)
+# 8. POPULARITY-TIER MAPPING FROM RATING (generate_fighter, from the landed rating)
 # ============================================================================
 POP_MAPPING_ELITE_THRESHOLD = 80
 POP_MAPPING_TOP_THRESHOLD = 70
@@ -209,15 +191,24 @@ LEGACY_POTENTIAL_CAP = 99
 # ============================================================================
 # 10. PHASE-B GENERATE_ATTRIBUTES — stat clamps and recovery coupling
 # ============================================================================
+# `STAT_CLAMP_HI` stays at 95 because the amateur path reads it through
+# `_phase_b_apply_template`. World creation and replacement prospects use
+# WORLD_STAT_CLAMP_HI below (= 99).
 STAT_CLAMP_LO = 20
 STAT_CLAMP_HI = 95
+# World-creation + replacement-prospect ceiling. Pro-only.
+WORLD_STAT_CLAMP_HI = 99
 RECOVERY_TIER_WEIGHT = 0.5
 RECOVERY_POOL_WEIGHT = 0.5
 TEMPLATE_ATTR_MISSING_DEFAULT = 50
 
 # Family/sigma/pool constants — carried here so world_init imports a single source.
 PHASE_B_POOL_MEAN = 57.5
+# `PHASE_B_SIGMA_TIER` stays at 8.5 because the amateur path reads it directly.
+# World creation and replacement prospects use WORLD_SIGMA_TIER below (= 0).
 PHASE_B_SIGMA_TIER = 8.5
+# World-creation + replacement-prospect sigma. Pro-only.
+WORLD_SIGMA_TIER = 0.0
 PHASE_B_SIGMA_FAM = 7.5
 PHASE_B_SIGMA_STAT = 10.0
 PHASE_B_RECOVERY_COUPLING_K = 0.25
@@ -319,46 +310,46 @@ PHASE_B_TEMPLATES = {
 # The 8 specialist-template identity predicates. Each lambda consumes
 # (attrs, tier_center) and returns True if the stored stats clear the
 # template's spike / dump thresholds. The numeric literals inside each
-# lambda body (12, 8, -8, 13, 95, 100, 0, 3) are the band values; any
+# lambda body (12, 8, -8, 13, 99, 100, 0, 3) are the band values; any
 # future tuning must edit this entry (not the lambda bodies inline
 # somewhere else in the tree).
 PHASE_B_TEMPLATE_INVARIANTS = {
     'Knockout Artist': lambda a, tc: (
-        a.get('strength', 0) >= min(95, tc + 12)
+        a.get('strength', 0) >= min(99, tc + 12)
         and a.get('cardio', 100) <= max(20, tc - 8)
     ),
     'Glass Cannon': lambda a, tc: (
-        (a.get('speed', 0) >= min(95, tc + 12)
-         or a.get('strength', 0) >= min(95, tc + 12))
+        (a.get('speed', 0) >= min(99, tc + 12)
+         or a.get('strength', 0) >= min(99, tc + 12))
         and a.get('chin', 100) <= max(20, tc - 8)
     ),
     'Cardio Machine': lambda a, tc: (
-        a.get('cardio', 0) >= min(95, tc + 12)
+        a.get('cardio', 0) >= min(99, tc + 12)
         and a.get('strength', 100) <= max(20, tc - 8)
     ),
     'Grappling Savant': lambda a, tc: (
         (a.get('wrestling', 0)
          + a.get('bjj', 0)
-         + a.get('takedown_defense', 0)) / 3 >= min(95, tc + 13)
+         + a.get('takedown_defense', 0)) / 3 >= min(99, tc + 13)
     ),
     'Technician': lambda a, tc: (
         (a.get('boxing', 0)
          + a.get('kicks', 0)
-         + a.get('accuracy', 0)) / 3 >= min(95, tc + 13)
-        and a.get('iq', 0) >= min(95, tc + 8)
+         + a.get('accuracy', 0)) / 3 >= min(99, tc + 13)
+        and a.get('iq', 0) >= min(99, tc + 8)
     ),
     'Granite Brawler': lambda a, tc: (
-        a.get('chin', 0) >= min(95, tc + 12)
-        and a.get('heart', 0) >= min(95, tc + 8)
+        a.get('chin', 0) >= min(99, tc + 12)
+        and a.get('heart', 0) >= min(99, tc + 8)
     ),
     'Freak Athlete': lambda a, tc: (
         (a.get('strength', 0)
          + a.get('speed', 0)
-         + a.get('cardio', 0)) / 3 >= min(95, tc + 13)
+         + a.get('cardio', 0)) / 3 >= min(99, tc + 13)
     ),
     'Submission Wizard': lambda a, tc: (
-        a.get('submissions', 0) >= min(95, tc + 12)
-        and a.get('bjj', 0) >= min(95, tc + 8)
+        a.get('submissions', 0) >= min(99, tc + 12)
+        and a.get('bjj', 0) >= min(99, tc + 8)
     ),
 }
 
@@ -495,32 +486,17 @@ NAME_FALLBACK_SUFFIX_HI = 99
 BODY_FRAME_PERSIST_DEFAULT = 5
 
 # ============================================================================
-# 21. _ADD_FIGHTER_TO_STATE — D18 POWER MODEL
+# 21. POWER ROLL (inside generate_fighter, after templates)
 # ============================================================================
-D18_STRENGTH_FALLBACK = 50
-D18_POWER_NOISE_LO = -8
-D18_POWER_NOISE_HI = 8
+# Pro-only power-roll clamp. Power is rolled once per fighter from
+#   POWER_STRENGTH_SHARE*strength
+#   + (1 - POWER_STRENGTH_SHARE)*(GIFT_SHARE*talent + (1 - GIFT_SHARE)*pool_mean)
+#   + POWER_CLASS_OFFSET_SHARE*weight-class strength offset
+#   + gauss(0, PHASE_B_SIGMA_STAT)
+# and clamped to [POWER_CLAMP_LO, POWER_CLAMP_HI].
 POWER_CLAMP_LO = 20
-POWER_CLAMP_HI = 95
+POWER_CLAMP_HI = 99
 
-# ============================================================================
-# 22. _ADD_FIGHTER_TO_STATE — clinch_control + TDD style bonuses
-# ============================================================================
-STYLE_CLINCH_BONUS_TABLE = {
-    "Clinch Fighter":   8,
-    "Muay Thai":        6,
-    "Judo":             6,
-    "Sambo":            5,
-    "Wrestler":         4,
-    "Pressure Fighter": 4,
-}
-STYLE_CLINCH_BONUS_CAP = 95
-STYLE_TDD_BONUS_TABLE = {
-    "Muay Thai":      6,
-    "Sprawl & Brawl": 4,
-    "Karate":         3,
-}
-STYLE_TDD_BONUS_CAP = 95
 
 # ============================================================================
 # 23. _ADD_FIGHTER_TO_STATE — potential persist fallback
@@ -540,20 +516,3 @@ TRAIT_MID_WEIGHTS = [0.20, 0.65, 0.15]
 TRAIT_RAW_CHOICES = [0, 1]
 TRAIT_RAW_WEIGHTS = [0.55, 0.45]
 
-# ============================================================================
-# 25. _ADD_FIGHTER_TO_STATE — WORLDGEN-LADDER1 final-lock
-# ============================================================================
-FINAL_LOCK_K_EST_NONGEN_LO = 80
-FINAL_LOCK_K_EST_NONGEN_HI = 85
-FINAL_LOCK_K_EST_GEN_LO = 80
-FINAL_LOCK_K_EST_GEN_HI = 92
-FINAL_LOCK_NON_K_LO = 48
-FINAL_LOCK_NON_K_HI = 76
-FINAL_LOCK_OTHER_LO = 0
-FINAL_LOCK_OTHER_HI = 99
-FINAL_LOCK_MAX_PASSES = 6
-FINAL_LOCK_STAT_CLAMP_LO = 20
-FINAL_LOCK_STAT_CLAMP_HI = 95
-FINAL_LOCK_POT_CAP_K_GEN = 93
-FINAL_LOCK_POT_CAP_K_NONGEN = 86
-FINAL_LOCK_POT_CAP_NON_K = 79

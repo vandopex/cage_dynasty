@@ -28,7 +28,8 @@ import creation_bands as _cb  # noqa: E402
 
 # (name, site_tag, kind, plain_english_description)
 # site_tag: "W" (world creation only), "R" (replacement-prospect only),
-#           "WR" (both), "X" (unread).
+#           "WR" (world creation + replacement prospects),
+#           "A" (amateur path only), "X" (unread).
 # kind:     "dial"      — design choice; tuning this changes creation.
 #           "plumbing"  — arithmetic / wiring that is not a design choice
 #                         (divisors equal to a count of stats, id slice
@@ -50,8 +51,6 @@ ROWS = [
      "No single weight class can host more than this many generational fighters."),
     ("K_EST_HALF_DENOM", "W", "plumbing",
      "Half-denominator in the K-slot split: ceil(K / K_EST_HALF_DENOM) slots are established, the rest rising."),
-    ("FINAL_LOCK_MIDPOINT_DENOM", "WR", "plumbing",
-     "Denominator used to pick the midpoint target OVR inside the final-lock acceptable window."),
 
     # 2. NON_K age
     ("NON_K_AGE_MEAN", "W", "dial",
@@ -76,26 +75,14 @@ ROWS = [
      "Lower bound of the legacy role=None age range (sign_amateur / CLI callers)."),
     ("LEGACY_AGE_HI", "WR", "dial",
      "Upper bound of the legacy role=None age range."),
-    ("K_EST_GEN_HI_BAND_PROB", "W", "dial",
-     "Chance a generational established-star rolls the higher 86-89 target band (else 80-85)."),
-    ("K_EST_TARGET_GEN_LO", "W", "dial", "Lower rating target for a generational established star."),
-    ("K_EST_TARGET_GEN_HI", "W", "dial", "Upper rating target for a generational established star."),
-    ("K_EST_TARGET_NONGEN_LO", "W", "dial", "Lower rating target for a non-generational established star."),
-    ("K_EST_TARGET_NONGEN_HI", "W", "dial", "Upper rating target for a non-generational established star."),
-    ("K_RIS_TARGET_LO", "W", "dial", "Lower rating target for a rising star."),
-    ("K_RIS_TARGET_HI", "W", "dial", "Upper rating target for a rising star."),
-    ("REP_PROSPECT_TARGET_LO", "R", "dial", "Lower rating target for a replacement prospect."),
-    ("REP_PROSPECT_TARGET_HI", "R", "dial", "Upper rating target for a replacement prospect."),
-    ("NON_K_BAND1_PROB_CUM", "W", "dial",
-     "Cumulative probability boundary for the first ordinary-rating band (45 % share)."),
-    ("NON_K_BAND2_PROB_CUM", "W", "dial",
-     "Cumulative probability boundary for the second ordinary-rating band (total 75 %, so band 2 is 30 %)."),
-    ("NON_K_BAND1_LO", "W", "dial", "Lower rating target for the first ordinary band."),
-    ("NON_K_BAND1_HI", "W", "dial", "Upper rating target for the first ordinary band."),
-    ("NON_K_BAND2_LO", "W", "dial", "Lower rating target for the second ordinary band."),
-    ("NON_K_BAND2_HI", "W", "dial", "Upper rating target for the second ordinary band."),
-    ("NON_K_BAND3_LO", "W", "dial", "Lower rating target for the third ordinary band (top 25 %)."),
-    ("NON_K_BAND3_HI", "W", "dial", "Upper rating target for the third ordinary band."),
+    ("TALENT_BELL", "WR", "dial",
+     "Per-role bell draw for the planned rating (talent) at world creation and replacement time. One (mean, sd, lo, hi) tuple per role; the draw is redrawn if outside the limits. Means and limits already carry the aim shifts."),
+    ("GIFT_SHARE", "WR", "dial",
+     "Talent's share inside the gift blend used by chin, heart and the talent-pool term of the power roll. The pool mean's share is 1 - GIFT_SHARE."),
+    ("POWER_STRENGTH_SHARE", "WR", "dial",
+     "Weight on the fighter's own strength inside the power roll. The gift blend carries 1 - POWER_STRENGTH_SHARE."),
+    ("POWER_CLASS_OFFSET_SHARE", "WR", "dial",
+     "Weight on the weight-class strength offset inside the power roll."),
 
     # 4. Height, reach, weight
     ("HEIGHT_BASE_BY_CLASS", "WR", "dial", "Base height (cm) per weight class before the random noise."),
@@ -112,11 +99,6 @@ ROWS = [
 
     # 6. Stance
     ("STANCE_WEIGHTS", "WR", "dial", "Pick weights for Orthodox / Southpaw / Switch stance."),
-
-    # 7. F6 target-rating shift loop
-    ("F6_MAX_PASSES", "WR", "dial", "Maximum iterations of the target-rating shift loop."),
-    ("F6_K_EST_FLOOR", "W", "dial",
-     "Hard floor an established star must land at by the time creation ends."),
 
     # 8. Popularity-tier mapping
     ("POP_MAPPING_ELITE_THRESHOLD", "W", "dial",
@@ -155,17 +137,22 @@ ROWS = [
     ("LEGACY_POTENTIAL_CAP", "WR", "dial", "Hard cap on potential for the legacy path."),
 
     # 10. Phase-B generate_attributes
-    ("STAT_CLAMP_LO", "WR", "plumbing",
-     "Lower bound every stat value is clamped to during attribute generation."),
-    ("STAT_CLAMP_HI", "WR", "plumbing",
-     "Upper bound every stat value is clamped to during attribute generation."),
+    ("STAT_CLAMP_LO", "WR", "dial",
+     "Lower bound every stat value is clamped to during attribute generation (world creation, replacement prospects and amateurs — all share this floor)."),
+    ("STAT_CLAMP_HI", "A", "dial",
+     "Upper bound every stat value is clamped to in the amateur path (grep: the only reader of _cb.STAT_CLAMP_HI is _phase_b_apply_template's default when amateurs call it). World creation and replacement prospects use WORLD_STAT_CLAMP_HI."),
+    ("WORLD_STAT_CLAMP_HI", "WR", "dial",
+     "Upper bound every stat value is clamped to during world creation and replacement-prospect generation (99). Amateurs keep STAT_CLAMP_HI."),
     ("RECOVERY_TIER_WEIGHT", "WR", "dial", "Weight of the tier mean in the recovery centre."),
     ("RECOVERY_POOL_WEIGHT", "WR", "dial", "Weight of the pool mean in the recovery centre."),
     ("TEMPLATE_ATTR_MISSING_DEFAULT", "WR", "plumbing",
      "Default stat value when a template-modded stat isn't yet in the attributes dict."),
     ("PHASE_B_POOL_MEAN", "WR", "dial",
      "Pool mean used for lottery (chin, heart) centering and recovery."),
-    ("PHASE_B_SIGMA_TIER", "WR", "dial", "Gaussian sigma on the tier-centre layer of variance."),
+    ("PHASE_B_SIGMA_TIER", "A", "dial",
+     "Gaussian sigma on the tier-centre layer of variance (grep: the only reader of _cb.PHASE_B_SIGMA_TIER is FighterGenerator._PHASE_B_SIGMA_TIER, which is in turn read only by generate_amateur_attributes_canonical). World creation and replacement prospects read WORLD_SIGMA_TIER instead."),
+    ("WORLD_SIGMA_TIER", "WR", "dial",
+     "Gaussian sigma on the tier-centre layer of variance for world creation and replacement prospects (0, so the tier centre equals talent). Amateurs keep PHASE_B_SIGMA_TIER."),
     ("PHASE_B_SIGMA_FAM", "WR", "dial", "Gaussian sigma on the per-family layer of variance."),
     ("PHASE_B_SIGMA_STAT", "WR", "dial", "Gaussian sigma on the per-stat layer of variance."),
     ("PHASE_B_RECOVERY_COUPLING_K", "WR", "dial", "Recovery-cardio coupling coefficient."),
@@ -275,25 +262,9 @@ ROWS = [
     ("BODY_FRAME_PERSIST_DEFAULT", "WR", "plumbing",
      "Default body frame when the generated fighter object is missing the attribute at persist time."),
 
-    # 21. D18 power model
-    ("D18_STRENGTH_FALLBACK", "WR", "plumbing",
-     "Fallback strength value when _fdata has none, used in the D18 power formula."),
-    ("D18_POWER_NOISE_LO", "WR", "dial", "Lower bound of the uniform noise in the D18 power formula."),
-    ("D18_POWER_NOISE_HI", "WR", "dial", "Upper bound of the uniform noise in the D18 power formula."),
-    ("POWER_CLAMP_LO", "WR", "plumbing", "Lower clamp on the persisted power value."),
-    ("POWER_CLAMP_HI", "WR", "plumbing", "Upper clamp on the persisted power value."),
-    ("POWER_STYLE_OFFSET", "WR", "dial",
-     "Per-style offset added to strength when deriving power. Re-exported from core.types; world_init reads it through creation_bands."),
-
-    # 22. Clinch + TDD bonuses
-    ("STYLE_CLINCH_BONUS_TABLE", "WR", "dial",
-     "Style-based clinch_control bonuses (gated behind STYLE_CLINCH_BONUS_ENABLED; default off)."),
-    ("STYLE_CLINCH_BONUS_CAP", "WR", "plumbing",
-     "Cap on the clinch_control value after the style bonus is added."),
-    ("STYLE_TDD_BONUS_TABLE", "WR", "dial",
-     "Style-based takedown-defense bonuses (gated behind STYLE_TDD_BONUS_ENABLED; default off)."),
-    ("STYLE_TDD_BONUS_CAP", "WR", "plumbing",
-     "Cap on the takedown_defense value after the style bonus is added."),
+    # 21. Power roll (inside generate_fighter, post-template)
+    ("POWER_CLAMP_LO", "WR", "dial", "Lower clamp on the power roll."),
+    ("POWER_CLAMP_HI", "WR", "dial", "Upper clamp on the power roll (99 at world creation; nothing else writes to power)."),
 
     # 23. Potential persist
     ("POTENTIAL_PERSIST_FALLBACK_ABOVE_RATING", "WR", "plumbing",
@@ -313,40 +284,13 @@ ROWS = [
     ("TRAIT_RAW_CHOICES", "WR", "dial", "Trait-count choices for raw (low OVR) fighters."),
     ("TRAIT_RAW_WEIGHTS", "WR", "dial", "Weights for the raw trait-count choices."),
 
-    # 25. Final-lock
-    ("FINAL_LOCK_K_EST_NONGEN_LO", "WR", "dial",
-     "Lower bound of the established-star rating window inside the final-lock."),
-    ("FINAL_LOCK_K_EST_NONGEN_HI", "WR", "dial",
-     "Upper bound of the established-star rating window inside the final-lock."),
-    ("FINAL_LOCK_K_EST_GEN_LO", "WR", "dial",
-     "Lower bound of the generational established-star rating window inside the final-lock."),
-    ("FINAL_LOCK_K_EST_GEN_HI", "WR", "dial",
-     "Upper bound of the generational established-star rating window inside the final-lock."),
-    ("FINAL_LOCK_NON_K_LO", "WR", "dial",
-     "Lower bound of the ordinary rating window inside the final-lock."),
-    ("FINAL_LOCK_NON_K_HI", "WR", "dial",
-     "Upper bound of the ordinary rating window inside the final-lock."),
-    ("FINAL_LOCK_OTHER_LO", "WR", "plumbing",
-     "Lower bound of the fallback rating window inside the final-lock (role not K_EST and not NON_K)."),
-    ("FINAL_LOCK_OTHER_HI", "WR", "plumbing",
-     "Upper bound of the fallback rating window inside the final-lock."),
-    ("FINAL_LOCK_MAX_PASSES", "WR", "dial", "Maximum passes of the final-lock shift loop."),
-    ("FINAL_LOCK_STAT_CLAMP_LO", "WR", "plumbing",
-     "Lower clamp on per-stat values inside the final-lock shift."),
-    ("FINAL_LOCK_STAT_CLAMP_HI", "WR", "plumbing",
-     "Upper clamp on per-stat values inside the final-lock shift."),
-    ("FINAL_LOCK_POT_CAP_K_GEN", "WR", "dial",
-     "Cap on potential for a generational K fighter after the final-lock."),
-    ("FINAL_LOCK_POT_CAP_K_NONGEN", "WR", "dial",
-     "Cap on potential for a non-generational K fighter after the final-lock."),
-    ("FINAL_LOCK_POT_CAP_NON_K", "WR", "dial",
-     "Cap on potential for an ordinary fighter after the final-lock."),
 ]
 
 SITE_LABEL = {
     "W":  "world",
     "R":  "replacement",
     "WR": "world + replacement",
+    "A":  "amateurs",
     "X":  "unread",
 }
 
@@ -387,17 +331,17 @@ def main() -> int:
         "`tools/make_creation_register.py`. One row per named entry: the plain-English "
         "name, its current value, what it controls, which creation site it reaches, "
         "its kind (dial / plumbing), and an empty `Ruled?` column for later annotation. "
-        "No values are changed by this filing."
+        "Values are the live build; tuning any of them changes the creation output."
     )
     lines.append("")
     lines.append(
         "Site codes: **world** (world creation only), **replacement** "
         "(replacement-prospect path only), **world + replacement** (both), "
-        "**unread** (present but no in-scope reader finds it). Kind codes: "
-        "**dial** (design choice — tuning it changes creation), **plumbing** "
-        "(arithmetic / wiring that isn't a design choice — divisors that equal a "
-        "count of stats, id slice length, midpoint denominators, fallback defaults). "
-        "Dials are listed first."
+        "**amateurs** (amateur path only), **unread** (present but no in-scope "
+        "reader finds it). Kind codes: **dial** (design choice — tuning it changes "
+        "creation), **plumbing** (arithmetic / wiring that isn't a design choice — "
+        "divisors that equal a count of stats, id slice length, midpoint denominators, "
+        "fallback defaults). Dials are listed first."
     )
     lines.append("")
     lines.append("| Name | Value | What it controls | Site | Kind | Ruled? |")

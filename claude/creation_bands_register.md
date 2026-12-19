@@ -1,8 +1,8 @@
 # Creation bands register
 
-Mechanically produced from `cage_dynasty_web/creation_bands.py` by `tools/make_creation_register.py`. One row per named entry: the plain-English name, its current value, what it controls, which creation site it reaches, its kind (dial / plumbing), and an empty `Ruled?` column for later annotation. No values are changed by this filing.
+Mechanically produced from `cage_dynasty_web/creation_bands.py` by `tools/make_creation_register.py`. One row per named entry: the plain-English name, its current value, what it controls, which creation site it reaches, its kind (dial / plumbing), and an empty `Ruled?` column for later annotation. Values are the live build; tuning any of them changes the creation output.
 
-Site codes: **world** (world creation only), **replacement** (replacement-prospect path only), **world + replacement** (both), **unread** (present but no in-scope reader finds it). Kind codes: **dial** (design choice — tuning it changes creation), **plumbing** (arithmetic / wiring that isn't a design choice — divisors that equal a count of stats, id slice length, midpoint denominators, fallback defaults). Dials are listed first.
+Site codes: **world** (world creation only), **replacement** (replacement-prospect path only), **world + replacement** (both), **amateurs** (amateur path only), **unread** (present but no in-scope reader finds it). Kind codes: **dial** (design choice — tuning it changes creation), **plumbing** (arithmetic / wiring that isn't a design choice — divisors that equal a count of stats, id slice length, midpoint denominators, fallback defaults). Dials are listed first.
 
 | Name | Value | What it controls | Site | Kind | Ruled? |
 |---|---|---|---|---|---|
@@ -21,23 +21,10 @@ Site codes: **world** (world creation only), **replacement** (replacement-prospe
 | `K_RIS_AGE_HI` | `25` | Oldest age picked for a rising star. | world | dial |  |
 | `LEGACY_AGE_LO` | `22` | Lower bound of the legacy role=None age range (sign_amateur / CLI callers). | world + replacement | dial |  |
 | `LEGACY_AGE_HI` | `35` | Upper bound of the legacy role=None age range. | world + replacement | dial |  |
-| `K_EST_GEN_HI_BAND_PROB` | `0.5` | Chance a generational established-star rolls the higher 86-89 target band (else 80-85). | world | dial |  |
-| `K_EST_TARGET_GEN_LO` | `86` | Lower rating target for a generational established star. | world | dial |  |
-| `K_EST_TARGET_GEN_HI` | `89` | Upper rating target for a generational established star. | world | dial |  |
-| `K_EST_TARGET_NONGEN_LO` | `80` | Lower rating target for a non-generational established star. | world | dial |  |
-| `K_EST_TARGET_NONGEN_HI` | `85` | Upper rating target for a non-generational established star. | world | dial |  |
-| `K_RIS_TARGET_LO` | `58` | Lower rating target for a rising star. | world | dial |  |
-| `K_RIS_TARGET_HI` | `72` | Upper rating target for a rising star. | world | dial |  |
-| `REP_PROSPECT_TARGET_LO` | `48` | Lower rating target for a replacement prospect. | replacement | dial |  |
-| `REP_PROSPECT_TARGET_HI` | `59` | Upper rating target for a replacement prospect. | replacement | dial |  |
-| `NON_K_BAND1_PROB_CUM` | `0.45` | Cumulative probability boundary for the first ordinary-rating band (45 % share). | world | dial |  |
-| `NON_K_BAND2_PROB_CUM` | `0.75` | Cumulative probability boundary for the second ordinary-rating band (total 75 %, so band 2 is 30 %). | world | dial |  |
-| `NON_K_BAND1_LO` | `48` | Lower rating target for the first ordinary band. | world | dial |  |
-| `NON_K_BAND1_HI` | `56` | Upper rating target for the first ordinary band. | world | dial |  |
-| `NON_K_BAND2_LO` | `58` | Lower rating target for the second ordinary band. | world | dial |  |
-| `NON_K_BAND2_HI` | `68` | Upper rating target for the second ordinary band. | world | dial |  |
-| `NON_K_BAND3_LO` | `70` | Lower rating target for the third ordinary band (top 25 %). | world | dial |  |
-| `NON_K_BAND3_HI` | `76` | Upper rating target for the third ordinary band. | world | dial |  |
+| `TALENT_BELL` | `{'established': (85.5, 2.5, 80.5, 92.5), 'generational': (89.0, 2.0, 84.5, 93.5), 'rising': (65.5, 4.5, 55.5, 76.5), 'ordinary': (59.5, 8.0, 43.5, 79.5), 'replacement': (51.5, 3.5, 44.0, 60.0)}` | Per-role bell draw for the planned rating (talent) at world creation and replacement time. One (mean, sd, lo, hi) tuple per role; the draw is redrawn if outside the limits. Means and limits already carry the aim shifts. | world + replacement | dial |  |
+| `GIFT_SHARE` | `0.5` | Talent's share inside the gift blend used by chin, heart and the talent-pool term of the power roll. The pool mean's share is 1 - GIFT_SHARE. | world + replacement | dial |  |
+| `POWER_STRENGTH_SHARE` | `0.5` | Weight on the fighter's own strength inside the power roll. The gift blend carries 1 - POWER_STRENGTH_SHARE. | world + replacement | dial |  |
+| `POWER_CLASS_OFFSET_SHARE` | `0.5` | Weight on the weight-class strength offset inside the power roll. | world + replacement | dial |  |
 | `HEIGHT_BASE_BY_CLASS` | `{'Strawweight': 160, 'Flyweight': 165, 'Bantamweight': 170, 'Featherweight': 175, 'Lightweight': 178, 'Welterweight': 183, 'Middleweight': 188, 'Light Heavyweight': 191, 'Heavyweight': 193}` | Base height (cm) per weight class before the random noise. | world + replacement | dial |  |
 | `HEIGHT_NOISE_LO` | `-5` | Lower bound of the random height noise around the class baseline. | world + replacement | dial |  |
 | `HEIGHT_NOISE_HI` | `8` | Upper bound of the random height noise. | world + replacement | dial |  |
@@ -45,8 +32,6 @@ Site codes: **world** (world creation only), **replacement** (replacement-prospe
 | `REACH_NOISE_HI` | `10` | Upper bound of the random reach noise above height. | world + replacement | dial |  |
 | `WEIGHT_CLASS_RANGES` | `{'Strawweight': (106, 115), 'Flyweight': (116, 125), 'Bantamweight': (126, 135), 'Featherweight': (136, 145), 'Lightweight': (146, 155), 'Welterweight': (156, 170), 'Middleweight': (171, 185), 'Light Heavyweight': (186, 205), 'Heavyweight': (206, 265)}` | Pound range per weight class used to draw a fighter's exact weight (random.uniform between lo and hi). | world + replacement | dial |  |
 | `STANCE_WEIGHTS` | `(70, 25, 5)` | Pick weights for Orthodox / Southpaw / Switch stance. | world + replacement | dial |  |
-| `F6_MAX_PASSES` | `6` | Maximum iterations of the target-rating shift loop. | world + replacement | dial |  |
-| `F6_K_EST_FLOOR` | `80` | Hard floor an established star must land at by the time creation ends. | world | dial |  |
 | `POP_MAPPING_ELITE_THRESHOLD` | `80` | Rating at or above this picks the elite popularity band. | world | dial |  |
 | `POP_MAPPING_TOP_THRESHOLD` | `70` | Rating at or above this picks the top popularity band. | world | dial |  |
 | `POP_MAPPING_GOOD_THRESHOLD` | `58` | Rating at or above this picks the good popularity band. | world | dial |  |
@@ -67,10 +52,14 @@ Site codes: **world** (world creation only), **replacement** (replacement-prospe
 | `LEGACY_GRADE_BANDS` | `[(90, 97), (79, 87), (68, 77), (55, 66)]` | Potential-ceiling bands for the legacy role=None path. | world + replacement | dial |  |
 | `LEGACY_POT_FLOOR_ABOVE_RATING` | `3` | Minimum gap between potential and current rating for the legacy path. | world + replacement | dial |  |
 | `LEGACY_POTENTIAL_CAP` | `99` | Hard cap on potential for the legacy path. | world + replacement | dial |  |
+| `STAT_CLAMP_LO` | `20` | Lower bound every stat value is clamped to during attribute generation (world creation, replacement prospects and amateurs — all share this floor). | world + replacement | dial |  |
+| `STAT_CLAMP_HI` | `95` | Upper bound every stat value is clamped to in the amateur path (grep: the only reader of _cb.STAT_CLAMP_HI is _phase_b_apply_template's default when amateurs call it). World creation and replacement prospects use WORLD_STAT_CLAMP_HI. | amateurs | dial |  |
+| `WORLD_STAT_CLAMP_HI` | `99` | Upper bound every stat value is clamped to during world creation and replacement-prospect generation (99). Amateurs keep STAT_CLAMP_HI. | world + replacement | dial |  |
 | `RECOVERY_TIER_WEIGHT` | `0.5` | Weight of the tier mean in the recovery centre. | world + replacement | dial |  |
 | `RECOVERY_POOL_WEIGHT` | `0.5` | Weight of the pool mean in the recovery centre. | world + replacement | dial |  |
 | `PHASE_B_POOL_MEAN` | `57.5` | Pool mean used for lottery (chin, heart) centering and recovery. | world + replacement | dial |  |
-| `PHASE_B_SIGMA_TIER` | `8.5` | Gaussian sigma on the tier-centre layer of variance. | world + replacement | dial |  |
+| `PHASE_B_SIGMA_TIER` | `8.5` | Gaussian sigma on the tier-centre layer of variance (grep: the only reader of _cb.PHASE_B_SIGMA_TIER is FighterGenerator._PHASE_B_SIGMA_TIER, which is in turn read only by generate_amateur_attributes_canonical). World creation and replacement prospects read WORLD_SIGMA_TIER instead. | amateurs | dial |  |
+| `WORLD_SIGMA_TIER` | `0.0` | Gaussian sigma on the tier-centre layer of variance for world creation and replacement prospects (0, so the tier centre equals talent). Amateurs keep PHASE_B_SIGMA_TIER. | world + replacement | dial |  |
 | `PHASE_B_SIGMA_FAM` | `7.5` | Gaussian sigma on the per-family layer of variance. | world + replacement | dial |  |
 | `PHASE_B_SIGMA_STAT` | `10.0` | Gaussian sigma on the per-stat layer of variance. | world + replacement | dial |  |
 | `PHASE_B_RECOVERY_COUPLING_K` | `0.25` | Recovery-cardio coupling coefficient. | world + replacement | dial |  |
@@ -110,11 +99,8 @@ Site codes: **world** (world creation only), **replacement** (replacement-prospe
 | `PERSONALITY_WEIGHT_WARRIOR` | `15` | Share of fighters born with the Warrior personality. | world | dial |  |
 | `PERSONALITY_WEIGHT_POLITICAL` | `10` | Share of fighters born with the Political personality. | world | dial |  |
 | `NAME_UNIQUENESS_ATTEMPTS` | `100` | How many times name generation re-tries before falling back to a numeric suffix. | world + replacement | dial |  |
-| `D18_POWER_NOISE_LO` | `-8` | Lower bound of the uniform noise in the D18 power formula. | world + replacement | dial |  |
-| `D18_POWER_NOISE_HI` | `8` | Upper bound of the uniform noise in the D18 power formula. | world + replacement | dial |  |
-| `POWER_STYLE_OFFSET` | `{'Knockout Artist': 10, 'Power Puncher': 8, 'Sprawl & Brawl': 6, 'Pressure Fighter': 5, 'Boxing': 4, 'Ground and Pound': 3, 'Muay Thai': 2, 'Kickboxing': 2, 'Clinch Fighter': 2, 'Karate': 0, 'Balanced': 0, 'Counter Striker': -1, 'Point Fighter': -2, 'Judo': -4, 'Sambo': -4, 'Wrestler': -6, 'BJJ Specialist': -8, 'Ground & Pound': 3, 'Striker': 4, 'STRIKER': 4, 'COUNTER_STRIKER': -1, 'PRESSURE_FIGHTER': 5, 'POINT_FIGHTER': -2, 'MUAY_THAI': 2, 'WRESTLER': -6, 'GROUND_AND_POUND': 3, 'BJJ_SPECIALIST': -8, 'CLINCH_FIGHTER': 2, 'SPRAWL_AND_BRAWL': 6, 'BALANCED': 0}` | Per-style offset added to strength when deriving power. Re-exported from core.types; world_init reads it through creation_bands. | world + replacement | dial |  |
-| `STYLE_CLINCH_BONUS_TABLE` | `{'Clinch Fighter': 8, 'Muay Thai': 6, 'Judo': 6, 'Sambo': 5, 'Wrestler': 4, 'Pressure Fighter': 4}` | Style-based clinch_control bonuses (gated behind STYLE_CLINCH_BONUS_ENABLED; default off). | world + replacement | dial |  |
-| `STYLE_TDD_BONUS_TABLE` | `{'Muay Thai': 6, 'Sprawl & Brawl': 4, 'Karate': 3}` | Style-based takedown-defense bonuses (gated behind STYLE_TDD_BONUS_ENABLED; default off). | world + replacement | dial |  |
+| `POWER_CLAMP_LO` | `20` | Lower clamp on the power roll. | world + replacement | dial |  |
+| `POWER_CLAMP_HI` | `99` | Upper clamp on the power roll (99 at world creation; nothing else writes to power). | world + replacement | dial |  |
 | `TRAIT_ELITE_OVR_THRESHOLD` | `80` | OVR at or above this picks the elite trait-count distribution. | world + replacement | dial |  |
 | `TRAIT_MID_OVR_THRESHOLD` | `65` | OVR at or above this (but below elite) picks the mid trait-count distribution. | world + replacement | dial |  |
 | `TRAIT_ELITE_CHOICES` | `[1, 2]` | Trait-count choices for elite OVR fighters. | world + replacement | dial |  |
@@ -123,27 +109,14 @@ Site codes: **world** (world creation only), **replacement** (replacement-prospe
 | `TRAIT_MID_WEIGHTS` | `[0.2, 0.65, 0.15]` | Weights for the mid trait-count choices. | world + replacement | dial |  |
 | `TRAIT_RAW_CHOICES` | `[0, 1]` | Trait-count choices for raw (low OVR) fighters. | world + replacement | dial |  |
 | `TRAIT_RAW_WEIGHTS` | `[0.55, 0.45]` | Weights for the raw trait-count choices. | world + replacement | dial |  |
-| `FINAL_LOCK_K_EST_NONGEN_LO` | `80` | Lower bound of the established-star rating window inside the final-lock. | world + replacement | dial |  |
-| `FINAL_LOCK_K_EST_NONGEN_HI` | `85` | Upper bound of the established-star rating window inside the final-lock. | world + replacement | dial |  |
-| `FINAL_LOCK_K_EST_GEN_LO` | `80` | Lower bound of the generational established-star rating window inside the final-lock. | world + replacement | dial |  |
-| `FINAL_LOCK_K_EST_GEN_HI` | `92` | Upper bound of the generational established-star rating window inside the final-lock. | world + replacement | dial |  |
-| `FINAL_LOCK_NON_K_LO` | `48` | Lower bound of the ordinary rating window inside the final-lock. | world + replacement | dial |  |
-| `FINAL_LOCK_NON_K_HI` | `76` | Upper bound of the ordinary rating window inside the final-lock. | world + replacement | dial |  |
-| `FINAL_LOCK_MAX_PASSES` | `6` | Maximum passes of the final-lock shift loop. | world + replacement | dial |  |
-| `FINAL_LOCK_POT_CAP_K_GEN` | `93` | Cap on potential for a generational K fighter after the final-lock. | world + replacement | dial |  |
-| `FINAL_LOCK_POT_CAP_K_NONGEN` | `86` | Cap on potential for a non-generational K fighter after the final-lock. | world + replacement | dial |  |
-| `FINAL_LOCK_POT_CAP_NON_K` | `79` | Cap on potential for an ordinary fighter after the final-lock. | world + replacement | dial |  |
 | `K_PER_DIVISION_CHOICES` | `(1, 2, 3, 4, 5)` | The possible K values the lottery draws from (1 through 5). | world | plumbing |  |
 | `GENERATIONAL_G_CHOICES` | `(1, 2, 3, 4, 5, 6)` | The possible G values the lottery draws from (1 through 6). | world | plumbing |  |
 | `K_EST_HALF_DENOM` | `2` | Half-denominator in the K-slot split: ceil(K / K_EST_HALF_DENOM) slots are established, the rest rising. | world | plumbing |  |
-| `FINAL_LOCK_MIDPOINT_DENOM` | `2` | Denominator used to pick the midpoint target OVR inside the final-lock acceptable window. | world + replacement | plumbing |  |
 | `NON_K_AGE_DIV_SHIFT_DEFAULT` | `0.0` | Fallback shift when the weight class isn't in the table. | world | plumbing |  |
 | `FIGHTER_ID_SLICE_LEN` | `8` | Number of hex characters taken off the UUID to form a fighter ID. | world + replacement | plumbing |  |
 | `TIER_POP_DEFAULT_BAND` | `(8, 18)` | Starting-popularity band used when the tier name isn't in the table. | world + replacement | plumbing |  |
 | `POPULARITY_CLAMP_LO` | `0` | Lower clamp on the output popularity value. | world + replacement | plumbing |  |
 | `POPULARITY_CLAMP_HI` | `100` | Upper clamp on the output popularity value. | world + replacement | plumbing |  |
-| `STAT_CLAMP_LO` | `20` | Lower bound every stat value is clamped to during attribute generation. | world + replacement | plumbing |  |
-| `STAT_CLAMP_HI` | `95` | Upper bound every stat value is clamped to during attribute generation. | world + replacement | plumbing |  |
 | `TEMPLATE_ATTR_MISSING_DEFAULT` | `50` | Default stat value when a template-modded stat isn't yet in the attributes dict. | world + replacement | plumbing |  |
 | `CLASS_OFFSET_MIDDLE_IDX_DEFAULT` | `4` | Middle-of-grid index used when a weight-class lookup fails inside class offsets. | world + replacement | plumbing |  |
 | `DERIVE_STYLE_DEFAULT_STAT` | `50` | Default stat value when the style-derivation reader can't find a stat. | world + replacement | plumbing |  |
@@ -158,15 +131,6 @@ Site codes: **world** (world creation only), **replacement** (replacement-prospe
 | `NAME_FALLBACK_SUFFIX_LO` | `1` | Low end of the fallback suffix range. | world + replacement | plumbing |  |
 | `NAME_FALLBACK_SUFFIX_HI` | `99` | High end of the fallback suffix range. | world + replacement | plumbing |  |
 | `BODY_FRAME_PERSIST_DEFAULT` | `5` | Default body frame when the generated fighter object is missing the attribute at persist time. | world + replacement | plumbing |  |
-| `D18_STRENGTH_FALLBACK` | `50` | Fallback strength value when _fdata has none, used in the D18 power formula. | world + replacement | plumbing |  |
-| `POWER_CLAMP_LO` | `20` | Lower clamp on the persisted power value. | world + replacement | plumbing |  |
-| `POWER_CLAMP_HI` | `95` | Upper clamp on the persisted power value. | world + replacement | plumbing |  |
-| `STYLE_CLINCH_BONUS_CAP` | `95` | Cap on the clinch_control value after the style bonus is added. | world + replacement | plumbing |  |
-| `STYLE_TDD_BONUS_CAP` | `95` | Cap on the takedown_defense value after the style bonus is added. | world + replacement | plumbing |  |
 | `POTENTIAL_PERSIST_FALLBACK_ABOVE_RATING` | `8` | If a fighter has no potential_ceiling attribute, _fdata['potential'] = skill_rating + this value. | world + replacement | plumbing |  |
 | `TRAIT_OVR_FALLBACK` | `50` | Fallback OVR when the fighter object has no skill_rating during trait assignment. | world + replacement | plumbing |  |
-| `FINAL_LOCK_OTHER_LO` | `0` | Lower bound of the fallback rating window inside the final-lock (role not K_EST and not NON_K). | world + replacement | plumbing |  |
-| `FINAL_LOCK_OTHER_HI` | `99` | Upper bound of the fallback rating window inside the final-lock. | world + replacement | plumbing |  |
-| `FINAL_LOCK_STAT_CLAMP_LO` | `20` | Lower clamp on per-stat values inside the final-lock shift. | world + replacement | plumbing |  |
-| `FINAL_LOCK_STAT_CLAMP_HI` | `95` | Upper clamp on per-stat values inside the final-lock shift. | world + replacement | plumbing |  |
 
