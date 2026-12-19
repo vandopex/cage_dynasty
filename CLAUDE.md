@@ -682,6 +682,7 @@ is not evidence when the change lives above the engine.
 - `claude/worldgen_cleanup_c1_filing_2026-12-17.md` - WORLDGEN-CLEANUP1 commit 1 (slot label removed from fighter creation): what changed, Van's rulings in his words, measured before and after, what was not measured, statements filed false.
 - `claude/worldgen_cleanup_c2_filing_2026-12-18.md` - WORLDGEN-CLEANUP1 commit 2 (`e48aea2` register, `a54e12c` rating is the result of the rolls): what changed, Van's rulings in his words, measured before and after, what was not measured, statements filed false.
 - `claude/creation_bands_register.md` - every number that shapes a fighter at world creation and as a replacement prospect, produced by `tools/make_creation_register.py` from `cage_dynasty_web/creation_bands.py`. The `Ruled?` column is empty.
+- `claude/render_deploy_2026-12-18_a2a84d6.md` - Render deploy of `a2a84d6` (WORLDGEN-CLEANUP1 commits 1, 2a and 2b live): Van's pasted log verbatim with its sha256, the prediction and his two week-0 readings; accepted on proof. Before reading not taken; existing-save check owed.
 Detailed ship recaps from before 2026-05-23 live in `CLAUDE_archive.md`
 at the project root. That file is for historical reference — Claude
 Code does not auto-load it. Open it manually when researching past
