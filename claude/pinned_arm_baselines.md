@@ -4,7 +4,21 @@ Pin files live in `outputs/`, which git does not track; these hashes are the rec
 
 Save files carry timestamps and do not hash reproducibly.
 
-## Current (8aa7010 onward; outputs/pin_repro1/p_hs0_run{1,2}/{arm}.{ext} and outputs/pin_repro2/p_hs0_fresh/{arm}.{ext})
+## Current (a54e12c onward; outputs/c2b_build_r2/pins_r1/{arm}.{ext} and outputs/c2b_build_r2/pins_r2/{arm}.{ext})
+
+Re-pinned 2026-12-18 at commit `a54e12c` (WORLDGEN-CLEANUP1 commit 2b). Seed 20261114. Two runs on the working tree that became the commit produced byte-identical files; the ai40 arm was run a third time after the last comment-only edit (`outputs/c2b_commit/step4e_pin/`) and matched. Commit `e48aea2` (2a) changed none of the five arms. Section 6 of `claude/worldgen_cleanup_c2_filing_2026-12-18.md`.
+
+PROCEDURE, REQUIRED: every pin run starts Python with `PYTHONHASHSEED=0` set on the command line or exported by the calling shell. A run without it does not reproduce and is void.
+
+| arm | ext | sha256 |
+|---|---|---|
+| ai40 | snap | `f54580baa6c609e4d629f824ad9f5914c57ad797cf19fa5f9fa1180fe05a3da9` |
+| neg | snap | `2cdd26f0022beb77858956aee307bf0d5bd21ebd40aa0de7e2a38a66f4940c4e` |
+| neg | bal | `93f13d2c5ea6e39fd93b82ffe18b444d06f9a81e859ad32bc9246ca0e2d51aa7` |
+| offer | snap | `0655ba49d76537ca399eec0d15b24afaec87f472ea1df977929aebd208206f1a` |
+| offer | bal | `c9e36d7efa11a307f953a3af0fc68a0678749bbd75d049e2b51e627c96150bd4` |
+
+## Superseded 2026-12-18 (8aa7010 to a54e12c; outputs/pin_repro1/p_hs0_run{1,2}/{arm}.{ext} and outputs/pin_repro2/p_hs0_fresh/{arm}.{ext})
 
 Re-pinned 2026-12-17 at commit `8aa7010` (WORLDGEN-CLEANUP1 commit 1). Seed 20261114. Three separate runs produced byte-identical files; the hashes below are the shared value. Section 7 of `claude/worldgen_cleanup_c1_filing_2026-12-17.md`.
 
