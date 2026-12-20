@@ -88,6 +88,23 @@ def draw_g() -> int:
     return random.choices(list(_cb.GENERATIONAL_G_CHOICES), weights=list(_WGL_G_WEIGHTS), k=1)[0]
 
 
+# STAT-CURVE1 world-only soft knee. Applied EXACTLY ONCE per stat at the
+# end of creation, on the full pre-limit value (post-template). Draws
+# nothing from the random stream. The low/high limits default to the
+# register's stat limits; pass (POWER_CLAMP_LO, POWER_CLAMP_HI) for power.
+def _apply_world_curve(raw, lo=None, hi=None):
+    knee = _cb.WORLD_CURVE_KNEE
+    rate = _cb.WORLD_CURVE_RATE
+    if raw <= knee:
+        v = raw
+    else:
+        v = knee + (raw - knee) * rate
+    v = int(round(v))
+    _lo = _cb.STAT_CLAMP_LO if lo is None else lo
+    _hi = _cb.WORLD_STAT_CLAMP_HI if hi is None else hi
+    return max(_lo, min(_hi, v))
+
+
 def _canonical_stat_defaults(attrs, skill_rating):
     """18-of-19 TRAINABLE stats keyed by engine names, with the same
     defaults _fighter_to_attributes applies when a key is missing.
@@ -1244,15 +1261,25 @@ class FighterGenerator:
                         new_val = min(new_val, dump_ceiling)
                     attrs[stat] = new_val
 
-        # Re-clamp all stats to [STAT_CLAMP_LO, clamp_hi]. Pro passes 99;
-        # amateur callsite (default) uses the register's STAT_CLAMP_HI (= 95).
-        for stat in attrs:
-            attrs[stat] = max(_cb.STAT_CLAMP_LO, min(_clamp_hi, int(attrs[stat])))
+        # Re-clamp. Amateur path (clamp_hi=95) stays byte-identical: int +
+        # [20, 95]. Pro path (clamp_hi=WORLD_STAT_CLAMP_HI=99) keeps floats
+        # UNCLAMPED — the curve helper applies BOTH limits exactly once in
+        # generate_fighter on the full pre-limit value post-template.
+        if _clamp_hi == _cb.WORLD_STAT_CLAMP_HI:
+            pass  # pro path: defer both limits to _apply_world_curve
+        else:
+            for stat in attrs:
+                attrs[stat] = max(_cb.STAT_CLAMP_LO, min(_clamp_hi, int(attrs[stat])))
 
     def generate_attributes(self, tier_mean: float,
-                             weight_class: str = "Lightweight") -> Dict[str, int]:
+                             weight_class: str = "Lightweight") -> Dict[str, float]:
         """GENERATOR1 Phase B — 3-layer variance decomposition per
-        spec §1. See _PHASE_B_* class constants for family map + sigmas.
+        spec §1. Returns the 17 PRE-LIMIT stat values as floats (18
+        incl. power is set later in generate_fighter). STAT-CURVE1: the
+        pro path keeps raw floats; the helper applies the low/high
+        limits once in generate_fighter on the full pre-limit value.
+        Recovery reads cardio through the OLD hard-99 int limit so its
+        own pre-limit value matches pre-state.
 
         Called by FighterGenerator.generate_fighter, which passes
         tier_mean as a float derived from the fighter's planned rating
@@ -1274,10 +1301,15 @@ class FighterGenerator:
         # CLASS_OFFSETS per spec §3
         class_offsets = self._phase_b_class_offsets(weight_class)
 
-        def _clamp(v: float) -> int:
+        # STAT-CURVE1: pro path keeps full pre-limit floats. The helper
+        # applies BOTH limits (low floor + 99 cap) exactly once per stat in
+        # generate_fighter. Recovery still reads cardio limited the OLD way
+        # (hard 99 on the pre-limit cardio) per §1.4, so recovery's own raw
+        # is unchanged from pre-state.
+        def _hard99_int(v: float) -> int:
             return max(_cb.STAT_CLAMP_LO, min(_cb.WORLD_STAT_CLAMP_HI, int(round(v))))
 
-        attributes: Dict[str, int] = {}
+        attributes: Dict[str, float] = {}
 
         # 15 family-mapped stats (rolls per spec §1 formula)
         for stat, family in self._PHASE_B_FAMILY_ASSIGN.items():
@@ -1285,31 +1317,25 @@ class FighterGenerator:
                  + class_offsets.get(stat, 0)
                  + fam_offsets[family]
                  + random.gauss(0, self._PHASE_B_SIGMA_STAT))
-            attributes[stat] = _clamp(v)
+            attributes[stat] = v
 
         # Chin + heart — blended toward talent with the gift share.
-        #   value = GIFT_SHARE * talent + (1 - GIFT_SHARE) * pool_mean
-        #           + gauss(0, sigma_stat)
         for stat in self._PHASE_B_LOTTERY_STATS:
             v = (_cb.GIFT_SHARE * tier_mean
                  + (1 - _cb.GIFT_SHARE) * self._PHASE_B_POOL_MEAN
                  + random.gauss(0, self._PHASE_B_SIGMA_STAT))
-            attributes[stat] = _clamp(v)
+            attributes[stat] = v
 
-        # Recovery — independent draw + weak cardio coupling
-        # (target r ≈ 0.35 per spec §1b; K=0.25 measured mid-band).
-        # tier-partial anchor so recovery still tracks quality
-        # (elite fighters do generally recover better than novices)
-        # while decoupling from cardio to ~0.35.
+        # Recovery — independent draw + weak cardio coupling. STAT-CURVE1 §1.4:
+        # cardio read uses the OLD hard-99 limit so recovery's raw is unchanged.
         _rec = (tier_mean * _cb.RECOVERY_TIER_WEIGHT
                 + self._PHASE_B_POOL_MEAN * _cb.RECOVERY_POOL_WEIGHT
                 + self._PHASE_B_RECOVERY_COUPLING_K
-                    * (attributes['cardio'] - tier_mean)
+                    * (_hard99_int(attributes['cardio']) - tier_mean)
                 + random.gauss(0, self._PHASE_B_SIGMA_STAT))
-        attributes['recovery'] = _clamp(_rec)
+        attributes['recovery'] = _rec
 
-        # NOTE: 'power' is NOT rolled here — inherited from strength
-        # via D18 at _persist_fighter_to_gs (unchanged).
+        # NOTE: 'power' is rolled in generate_fighter, AFTER templates.
         return attributes
     
     def generate_fighter(
@@ -1391,6 +1417,21 @@ class FighterGenerator:
                 attributes, template_name, _tier_center,
                 clamp_hi=_cb.WORLD_STAT_CLAMP_HI)
 
+        # STAT-CURVE1 R2 §1.1 POWER SHIELD — capture strength's post-template
+        # pre-limit value NOW and hard-99-clamp it the OLD way. This feeds
+        # the power formula below so power's pre-limit value is identical to
+        # pre-state regardless of what the curve does to the stored strength.
+        _strength_post_template = attributes.get('strength', _cb.PHASE_B_POOL_MEAN)
+        _strength_for_power = max(_cb.STAT_CLAMP_LO,
+                                   min(_cb.WORLD_STAT_CLAMP_HI,
+                                       int(round(_strength_post_template))))
+
+        # STAT-CURVE1 — apply the soft knee EXACTLY ONCE on each stat's
+        # full pre-limit value (post-template). After this loop, attrs are
+        # ints in [STAT_CLAMP_LO, 99].
+        for _stat in list(attributes.keys()):
+            attributes[_stat] = _apply_world_curve(attributes[_stat])
+
         # Working skill_rating = flat mean of generator stats (pre-OVR),
         # used by _canonical_stat_defaults as the fallback for stats a
         # template path might not have filled.
@@ -1412,13 +1453,20 @@ class FighterGenerator:
         _wc_offsets_for_power = FighterGenerator._phase_b_class_offsets(weight_class)
         _talent_blend = (_cb.GIFT_SHARE * _tier_mean
                          + (1 - _cb.GIFT_SHARE) * _cb.PHASE_B_POOL_MEAN)
+        # STAT-CURVE1 R2 §1.1 — read strength through the pre-state hard-99 limit
+        # (see _strength_for_power above), so power's pre-limit value is identical
+        # to pre-state.
         _power_center = (
-            _cb.POWER_STRENGTH_SHARE * attributes.get('strength', _cb.PHASE_B_POOL_MEAN)
+            _cb.POWER_STRENGTH_SHARE * _strength_for_power
             + (1 - _cb.POWER_STRENGTH_SHARE) * _talent_blend
             + _cb.POWER_CLASS_OFFSET_SHARE * _wc_offsets_for_power.get('strength', 0)
         )
-        attributes['power'] = max(_cb.POWER_CLAMP_LO, min(_cb.POWER_CLAMP_HI,
-            int(round(_power_center + random.gauss(0, _cb.PHASE_B_SIGMA_STAT)))))
+        # STAT-CURVE1 R2 §1.2 — power's final honours POWER_CLAMP_LO and
+        # POWER_CLAMP_HI from the register (the helper takes the two limits
+        # as arguments). The soft knee still applies to the raw.
+        attributes['power'] = _apply_world_curve(
+            _power_center + random.gauss(0, _cb.PHASE_B_SIGMA_STAT),
+            lo=_cb.POWER_CLAMP_LO, hi=_cb.POWER_CLAMP_HI)
         # Rating is the game formula on the rolled stats (step 6 rule).
         _landed_stats = _canonical_stat_defaults(
             attributes, sum(attributes.values()) // len(attributes))

@@ -198,6 +198,10 @@ STAT_CLAMP_LO = 20
 STAT_CLAMP_HI = 95
 # World-creation + replacement-prospect ceiling. Pro-only.
 WORLD_STAT_CLAMP_HI = 99
+# Soft knee for world-creation / replacement-prospect stats: a raw value above WORLD_CURVE_KNEE compresses toward 99 at slope WORLD_CURVE_RATE.
+WORLD_CURVE_KNEE = 90
+# How much of each raw-above-knee unit survives the curve; 0.5 means half.
+WORLD_CURVE_RATE = 0.5
 RECOVERY_TIER_WEIGHT = 0.5
 RECOVERY_POOL_WEIGHT = 0.5
 TEMPLATE_ATTR_MISSING_DEFAULT = 50

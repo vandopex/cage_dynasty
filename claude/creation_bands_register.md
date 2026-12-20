@@ -55,6 +55,8 @@ Site codes: **world** (world creation only), **replacement** (replacement-prospe
 | `STAT_CLAMP_LO` | `20` | Lower bound every stat value is clamped to during attribute generation (world creation, replacement prospects and amateurs — all share this floor). | world + replacement | dial |  |
 | `STAT_CLAMP_HI` | `95` | Upper bound every stat value is clamped to in the amateur path (grep: the only reader of _cb.STAT_CLAMP_HI is _phase_b_apply_template's default when amateurs call it). World creation and replacement prospects use WORLD_STAT_CLAMP_HI. | amateurs | dial |  |
 | `WORLD_STAT_CLAMP_HI` | `99` | Upper bound every stat value is clamped to during world creation and replacement-prospect generation (99). Amateurs keep STAT_CLAMP_HI. | world + replacement | dial |  |
+| `WORLD_CURVE_KNEE` | `90` | Soft knee for world-creation / replacement-prospect stats: a raw value above WORLD_CURVE_KNEE compresses toward 99 at slope WORLD_CURVE_RATE. | world + replacement | dial |  |
+| `WORLD_CURVE_RATE` | `0.5` | How much of each raw-above-knee unit survives the curve; 0.5 means half. | world + replacement | dial |  |
 | `RECOVERY_TIER_WEIGHT` | `0.5` | Weight of the tier mean in the recovery centre. | world + replacement | dial |  |
 | `RECOVERY_POOL_WEIGHT` | `0.5` | Weight of the pool mean in the recovery centre. | world + replacement | dial |  |
 | `PHASE_B_POOL_MEAN` | `57.5` | Pool mean used for lottery (chin, heart) centering and recovery. | world + replacement | dial |  |
