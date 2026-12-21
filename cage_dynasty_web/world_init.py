@@ -122,7 +122,8 @@ def _canonical_stat_defaults(attrs, skill_rating):
         boxing=attrs.get("boxing", skill_rating),
         kicks=attrs.get("kicks", skill_rating - 5),
         clinch_striking=attrs.get("clinch", skill_rating - 5),
-        striking_defense=attrs.get("striking_defense", skill_rating - 5),
+        # Striking defence: the generator stores this roll as "accuracy"; fighters built with the newer stat names store it as "striking_defense". Read whichever is present so the rolled value is used, not the default.
+        striking_defense=attrs.get("accuracy", attrs.get("striking_defense", skill_rating - 5)),
         takedowns=attrs.get("wrestling", skill_rating),
         takedown_defense=attrs.get("takedown_defense", skill_rating - 5),
         top_control=attrs.get("top_control", skill_rating - 5),
