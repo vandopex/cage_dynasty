@@ -4,7 +4,21 @@ Pin files live in `outputs/`, which git does not track; these hashes are the rec
 
 Save files carry timestamps and do not hash reproducibly.
 
-## Current (60c9887 onward; outputs/stat_curve1_build_r2/gates/h8_pins/ and outputs/stat_curve1_commit/gates/ai40/)
+## Current (0923caa onward; outputs/live_rest_leak1/arms/)
+
+Re-pinned 2026-12-21 at commit `0923caa` (LIVE-REST-LEAK1). Seed 20261114. Two runs on the working tree that became the commit produced byte-identical files. Values at `7c60573` and `c56c0a6` are in section 7 of `claude/rankings_e_filing_2026-12-21.md`.
+
+PROCEDURE, REQUIRED: every pin run starts Python with `PYTHONHASHSEED=0` set on the command line or exported by the calling shell. A run without it does not reproduce and is void.
+
+| arm | ext | sha256 |
+|---|---|---|
+| ai40 | snap | `18dc419dad9fb2c6bbe708b3bb9aa328251e4f2cf42ececce7c986aabc8ac6eb` |
+| neg | snap | `5edaa1f196132f7a9de093beb4fa76f09ebf0aed666f0f25eaeb9acdda15229f` |
+| neg | bal | `aa72be97c3640ea7ef358898fbf005232b6baa82f76976baa17600bed1ed724e` |
+| offer | snap | `a4695eaed6f537ac63c724a1bf90e1767eb65efa3d1f151252d5a318d68acd6b` |
+| offer | bal | `d6acc00c4c80ac936493ba761732b11a29c8a72f2b843b6ce2772409077ded42` |
+
+## Superseded 2026-12-21 (60c9887 to a1b203c; outputs/stat_curve1_build_r2/gates/h8_pins/ and outputs/stat_curve1_commit/gates/ai40/)
 
 Re-pinned 2026-12-20 at commit `60c9887` (STAT-CURVE1). Seed 20261114. Two runs on the working tree that became the commit produced byte-identical files; the ai40 arm was run a third time immediately before the commit and matched. Section 6 of `claude/stat_curve1_filing_2026-12-20.md`.
 

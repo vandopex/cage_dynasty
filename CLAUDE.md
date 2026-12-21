@@ -684,6 +684,8 @@ is not evidence when the change lives above the engine.
 - `claude/creation_bands_register.md` - every number that shapes a fighter at world creation and as a replacement prospect, produced by `tools/make_creation_register.py` from `cage_dynasty_web/creation_bands.py`. The `Ruled?` column is empty.
 - `claude/render_deploy_2026-12-18_a2a84d6.md` - Render deploy of `a2a84d6` (WORLDGEN-CLEANUP1 commits 1, 2a and 2b live): Van's pasted log verbatim with its sha256, the prediction and his two week-0 readings; accepted on proof. Before reading not taken; existing-save check owed.
 - `claude/stat_curve1_filing_2026-12-20.md` - STAT-CURVE1 (`60c9887`, stats above 90 count for half at creation): what changed, Van's ruling in his words, measured before and after, what was not measured, statements filed false (including the pytest gate that never exercised the web world creation).
+- `claude/rankings_e_filing_2026-12-21.md` - RATING-RULER1 (`7c60573`), RANKINGS-E (`c56c0a6`) and LIVE-REST-LEAK1 (`0923caa`): the rating reader fix, simulated-year booking on the live rest rules, the rest handoff to live play, the card-builder leak; Van's rulings in his words, measured before and after, pins at all three commits, statements filed false.
+- `claude/render_deploy_2026-12-20_a1b203c.md` - Render deploy of `a1b203c` (STAT-CURVE1 live): log gates pass, runtime reading not reported; the deploy log verbatim.
 Detailed ship recaps from before 2026-05-23 live in `CLAUDE_archive.md`
 at the project root. That file is for historical reference — Claude
 Code does not auto-load it. Open it manually when researching past
