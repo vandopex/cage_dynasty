@@ -16698,6 +16698,12 @@ class GameBridge:
                     f1, f2, wc, _q_event_name, computed_target_week, slot, is_title=is_title)
                 if not fight_dict:
                     continue  # self-fight guard tripped; skip
+                # Skip this queue if either fighter is still on cooldown at the filed week.
+                if not (self._is_available(f1.fighter_id, computed_target_week)
+                        and self._is_available(f2.fighter_id, computed_target_week)):
+                    print(f"  📅 [LEAD-TIME SKIP] {f1.name} vs {f2.name} → "
+                          f"{_q_event_name} (cooldown past filed week)")
+                    continue
                 self._ledger.queue(fight_dict, "QUEUED")
                 print(f"  📅 [LEAD-TIME QUEUE] {f1.name} vs {f2.name} → "
                       f"{_q_event_name} ({computed_target_week - target_week:+d}w)")
