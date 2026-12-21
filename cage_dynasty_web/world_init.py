@@ -2033,6 +2033,13 @@ class HistorySimulator:
         # off _history_sim at end of world-init and extended onto the bridge.
         self.yearly_awards: List[Dict[str, Any]] = []
 
+        # Next-bookable week per fighter; populated after each sim fight so the sim honours the live cooldown + lead-time rules.
+        self._next_bookable: Dict[str, int] = {}
+        # Next week each fighter may fight counting rest only (no notice period); this is the value handed to the live game when the simulated year ends.
+        self._next_bookable_cd_only: Dict[str, int] = {}
+        # Bridge handle, set by WorldInitializer before simulate_history so the sim can call the live lead-time rule.
+        self._bridge = None
+
     def crown_initial_champions(self) -> None:
         """
         Crown inaugural champions for each division.
@@ -2358,6 +2365,25 @@ class HistorySimulator:
         # Post-fight retirement check (lose-streak ≥3 triggers a roll)
         self._maybe_retire_post_fight(loser, current_week, event_name)
 
+        # Record each fighter's next-bookable week from the live cooldown + lead-time rules.
+        try:
+            from matchmaking import calculate_cooldown as _calc_cd
+            if self._bridge is None and not getattr(self, '_warned_no_bridge', False):
+                print(f"⚠️  [RANKINGS-E] sim has no bridge handle; lead-time term will be 0 for the simulated year")
+                self._warned_no_bridge = True
+            for _ftr, _won in ((winner, True), (loser, False)):
+                _cd = _calc_cd(is_champion=bool(getattr(_ftr, 'is_champion', False)),
+                                lose_streak=(0 if _won else _ftr.current_loss_streak),
+                                won_last_fight=_won)
+                _lead = 0
+                if self._bridge is not None:
+                    _rank = 0 if _ftr.is_champion else self._get_fighter_rank(_ftr.fighter_id, _ftr.weight_class)
+                    _lead = self._bridge._weeks_out_for_fight(_rank, None)
+                self._next_bookable[_ftr.fighter_id] = current_week + _cd + _lead
+                self._next_bookable_cd_only[_ftr.fighter_id] = current_week + _cd
+        except Exception as _rankings_e_sim_e:
+            print(f"⚠️  [RANKINGS-E] sim-side next-bookable record FAILED for {getattr(winner, 'fighter_id', '?')}/{getattr(loser, 'fighter_id', '?')}: {type(_rankings_e_sim_e).__name__}: {_rankings_e_sim_e}")
+
         # Handle title
         was_title_defense = False
         if is_title_fight:
@@ -2543,6 +2569,10 @@ class HistorySimulator:
         # Cooldown check (minimum 4 weeks between fights)
         last_fight = self.fighter_last_fight.get(fighter_id, -10)
         if current_week - last_fight < 4:
+            return False
+
+        # Honour the live cooldown + lead-time rule set in _simulate_single_fight.
+        if self._next_bookable.get(fighter_id, 0) > current_week:
             return False
 
         return True
@@ -3677,6 +3707,8 @@ class WorldInitializer:
             camps=self.camps,
             fighter_gen=self.fighter_gen,
         )
+        # Give the sim the bridge handle so it can call the live lead-time rule.
+        self._history_sim._bridge = self._bridge
         self._history_sim.simulate_history(self.history_weeks)
         
         # Get final rankings

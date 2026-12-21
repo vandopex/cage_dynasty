@@ -2424,6 +2424,20 @@ class GameBridge:
                             _smin = _seed if _smin is None else min(_smin, _seed)
                             _smax = _seed if _smax is None else max(_smax, _seed)
                         print(f"[WEEK-AXIS1 b] seeded cooldowns: {_seeded} fighters, seed range {_smin}..{_smax}")
+                        # Hand each simulated fighter's remaining unavailability to the live cooldown structure so live booking refuses them until the rule-based window is past.
+                        try:
+                            _hs = getattr(_initializer, '_history_sim', None)
+                            _nb = getattr(_hs, '_next_bookable_cd_only', {}) if _hs else {}
+                            _live_wk = int(getattr(self._game_state, 'week_number', 0) or 0)
+                            for _fid, _nextw in _nb.items():
+                                _remaining = _nextw - PREGEN_LAST_WEEK
+                                if _remaining > 0:
+                                    _target = _live_wk + _remaining
+                                    _prior = self._fighter_cooldowns.get(_fid, 0)
+                                    if _target > _prior:
+                                        self._fighter_cooldowns[_fid] = _target
+                        except Exception as _rankings_e_seam_e:
+                            print(f"⚠️  [RANKINGS-E] seam write to _fighter_cooldowns FAILED: {type(_rankings_e_seam_e).__name__}: {_rankings_e_seam_e}")
                 except Exception:
                     pass
                 print(f"Created {len(_initializer.camps)} camps, "
@@ -2615,6 +2629,12 @@ class GameBridge:
                 print(f"✅ [AI OVR NORMALIZE] rewrote {_n_rewritten} AI overall_rating via _compute_ovr")
             except Exception as _orbe:
                 print(f"⚠️  [AI OVR NORMALIZE] init rewrite failed: {_orbe}")
+
+            # Rank once from the simulated year's form so week 0 starts on the final sim standings.
+            try:
+                self._update_all_rankings(bypass_clamp=True)
+            except Exception as _rankings_e_rank_e:
+                print(f"⚠️  [RANKINGS-E] end-of-new_game ranking call FAILED: {type(_rankings_e_rank_e).__name__}: {_rankings_e_rank_e}")
 
             self._clear_cache()
             return True
