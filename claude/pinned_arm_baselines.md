@@ -4,7 +4,21 @@ Pin files live in `outputs/`, which git does not track; these hashes are the rec
 
 Save files carry timestamps and do not hash reproducibly.
 
-## Current (0923caa onward; outputs/live_rest_leak1/arms/)
+## Current (ea5dee6 onward; outputs/live_rest_leak1/arms/gate5_run1/)
+
+Re-pinned 2026-12-21 at commit `ea5dee6` (DOC-STOP-OFF1). Seed 20261114. Two runs on the working tree that became the commit produced byte-identical files. The untouched tree at `28902fd` reproduced the `0923caa` values below before the change was made.
+
+PROCEDURE, REQUIRED: every pin run starts Python with `PYTHONHASHSEED=0` set on the command line or exported by the calling shell. A run without it does not reproduce and is void.
+
+| arm | ext | sha256 |
+|---|---|---|
+| ai40 | snap | `61378a19208adf1383b9264f199f6a9448ec09b2e55cca9b954fa825c64d1380` |
+| neg | snap | `4bddb645803b6cf9a0f8ab7b3a62963a3cea8a6945ef04a92be039e6d0e40beb` |
+| neg | bal | `2c265f83186043f9edacb112c5bd1589a11c7a04ed5757a052f403913a16461d` |
+| offer | snap | `22c3b78bbbe7ad49f48ac34557ee56d150de5ac31a4b9c11bb648a2888dd9b12` |
+| offer | bal | `0eae6115c68238560949ccde37444cabb927f5ff4cbd9a5a74d1ee83dfbb7d95` |
+
+## Superseded 2026-12-21 by ea5dee6 (0923caa to 28902fd; outputs/live_rest_leak1/arms/)
 
 Re-pinned 2026-12-21 at commit `0923caa` (LIVE-REST-LEAK1). Seed 20261114. Two runs on the working tree that became the commit produced byte-identical files. Values at `7c60573` and `c56c0a6` are in section 7 of `claude/rankings_e_filing_2026-12-21.md`.
 

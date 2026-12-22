@@ -106,6 +106,9 @@ Moved verbatim from `CLAUDE.md` on 2026-12-21 (ARCHIVE5). Source: `CLAUDE.md` at
 - `claude/stat_curve1_filing_2026-12-20.md` - STAT-CURVE1 (`60c9887`, stats above 90 count for half at creation): what changed, Van's ruling in his words, measured before and after, what was not measured, statements filed false (including the pytest gate that never exercised the web world creation).
 - `claude/rankings_e_filing_2026-12-21.md` - RATING-RULER1 (`7c60573`), RANKINGS-E (`c56c0a6`) and LIVE-REST-LEAK1 (`0923caa`): the rating reader fix, simulated-year booking on the live rest rules, the rest handoff to live play, the card-builder leak; Van's rulings in his words, measured before and after, pins at all three commits, statements filed false.
 - `claude/render_deploy_2026-12-20_a1b203c.md` - Render deploy of `a1b203c` (STAT-CURVE1 live): log gates pass, runtime reading not reported; the deploy log verbatim.
+- `claude/render_deploy_2026-12-21_82c21a1.md` - Render deploy of `82c21a1` (RATING-RULER1, RANKINGS-E, LIVE-REST-LEAK1 live): Van's pasted log verbatim with its sha256, the three predictions, his before and after readings and the `LEAD-TIME SKIP` lines; accepted on proof. Existing-save check owed.
+- `claude/claude_md_archive_2026d.md` - five PythonAnywhere-era blocks moved verbatim out of `CLAUDE.md` (ARCHIVE5, 2026-12-21): commentary-file history, silent-fail body, environment block, deploy mechanisms, log locations.
+- `claude/ko_tko_filing_2026-12-21.md` - KO-TKO read-only phases 0 to 0e and DOC-STOP-OFF1 (`ea5dee6`): why knockouts and knockdowns are rare (the 12-damage line, the C45 damage dial, the bomb channel), Van's rulings of 2026-12-21 (real knockouts, no doctor stoppages, knockdowns in 30-40% of fights, submissions 19-26%, corner stoppage kept, DIAL-DEPENDENTS-RULE1), the doctor-stoppage switch and its gates, statements filed false.
 
 ## Pointers moved from CLAUDE.md Key constants (lines 508-525 and 555-564)
 
