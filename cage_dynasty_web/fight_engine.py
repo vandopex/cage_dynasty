@@ -648,6 +648,17 @@ FINISH_CUT_STOP_THRESHOLD       = 3     # carve-out (structural cuts) — C45 GR
 # stoppages as KO instead of TKO.
 KO_CHANCE_SCALE                 = 0.5
 
+# DOC-STOP-OFF1 (Van ruled 2026-12-21): "no fight ends on a doctor
+# stoppage, for now." Default OFF. When False, the three
+# doctor-stoppage writers never end a fight:
+#   - check_stoppage between-round "TKO (Doctor Stoppage - Cuts)"
+#   - check_stoppage between-round "TKO (Doctor Stoppage)" default
+#   - fight_integration.py:_simulate_round parallel cut doctor stop
+# Corner stoppage, the cut counter writes, and every other path are
+# untouched. Nothing is deleted; the writers remain in place so a
+# flip of this flag back to True is a byte-identical restoration.
+DOCTOR_STOPPAGES_ENABLED        = False
+
 # P5-B4 JUDGE SCORING WEIGHTS (2026-09-05, item 4, sibling of #22).
 # Van's stated target: wrestler share on split rounds (one fighter
 # out-struck, other landed >=1 TD) lands in 65-80% band. Van's spec
@@ -798,12 +809,18 @@ def check_stoppage(defender_state, defender, context: dict) -> Optional[str]:
     if context.get('is_between_round', False):
         cuts = getattr(defender_state.damage, 'cuts', 0)
         if cuts >= FINISH_CUT_STOP_THRESHOLD:
-            return "TKO (Doctor Stoppage - Cuts)"
+            # DOC-STOP-OFF1 (Van 2026-12-21): gated; writer preserved.
+            if DOCTOR_STOPPAGES_ENABLED:
+                return "TKO (Doctor Stoppage - Cuts)"
+            return None
         kds = getattr(defender_state, 'knockdowns_total', 0)
         cur_round = context.get('current_round', 1)
         if kds >= 2 and cur_round >= 2:
             return "TKO (Corner Stoppage)"
-        return "TKO (Doctor Stoppage)"
+        # DOC-STOP-OFF1 (Van 2026-12-21): gated; writer preserved.
+        if DOCTOR_STOPPAGES_ENABLED:
+            return "TKO (Doctor Stoppage)"
+        return None
 
     # In-exchange labels.
     position = context.get('position', '')

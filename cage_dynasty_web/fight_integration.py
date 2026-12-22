@@ -68,6 +68,14 @@ from fight_engine import (
     _assert_sanctioned_config,
 )
 
+# DOC-STOP-OFF1 (Van 2026-12-21): module-top bind of the gated flag.
+# Captured at fi import time. Shipped default is `False`; set to True on
+# the `fight_engine` module BEFORE fi is imported if ON mode is required.
+# Pattern mirrors fi's other module-top `from fight_engine import (...)`
+# below — bare-name use inside the function body gives zero per-call
+# cost (LOAD_GLOBAL on fi's module dict only).
+from fight_engine import DOCTOR_STOPPAGES_ENABLED as _DOCTOR_STOPPAGES_ENABLED
+
 # P3-4b — WINDOW MECHANISM registry (Stage 1 + Stage 2 flags).
 # See cage_dynasty_web/window_registry.py for the row spec. The
 # dispatch call is a no-op when WINDOWS_LOG_ENABLED is False.
@@ -2329,13 +2337,24 @@ class NarratedFightSimulator:
                             1 - (getattr(_ftr, 'heart', 70)
                                  / _CUT_DOC_HEART_DIV))
                         if random.random() < _cut_stop_chance:
-                            _stop = "TKO (Doctor Stoppage - Cuts)"
-                            _win(self, "doctor_cut_stoppage", "fire",
-                                 actor_name="Doctor",
-                                 target_name=_ftr.name,
-                                 exchange_num=None,
-                                 extra={"cuts": _ftr_state.damage.cuts,
-                                        "chance": _cut_stop_chance})
+                            # DOC-STOP-OFF1 (Van 2026-12-21): gated; writer
+                            # preserved. `_DOCTOR_STOPPAGES_ENABLED` was
+                            # bound at this module's import time via a
+                            # `from fight_engine import ...` at the top.
+                            # Flip the attribute on `fight_engine` BEFORE
+                            # fi is imported to switch the engine on.
+                            # When off: the roll above is consumed exactly
+                            # as today (byte-identity of ON preserved);
+                            # _stop is NOT set and the window event is
+                            # NOT emitted — the fight continues the round.
+                            if _DOCTOR_STOPPAGES_ENABLED:
+                                _stop = "TKO (Doctor Stoppage - Cuts)"
+                                _win(self, "doctor_cut_stoppage", "fire",
+                                     actor_name="Doctor",
+                                     target_name=_ftr.name,
+                                     exchange_num=None,
+                                     extra={"cuts": _ftr_state.damage.cuts,
+                                            "chance": _cut_stop_chance})
 
                 # --- P5-A CENTRAL BETWEEN-ROUND CHECK ---------------
                 # Health as stoppage pressure. Naming table picks
