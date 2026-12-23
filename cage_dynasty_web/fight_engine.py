@@ -621,7 +621,7 @@ FINISH_HEART_LINE_SHIFT         = 20.0
 FINISH_CONTEXT_ROCKED_BUMP      = 8.0
 FINISH_CONTEXT_GUARD_DAMP       = 5.0
 FINISH_BETWEEN_ROUND_MULT       = 2.5
-FINISH_LEG_KICK_ACCUM_THRESHOLD = 6     # carve-out (D12, private dial)
+FINISH_LEG_KICK_ACCUM_THRESHOLD = 10     # carve-out (D12, private dial)
 FINISH_CUT_STOP_THRESHOLD       = 3     # carve-out (structural cuts) — C45 GROUP A
 
 # P5-C GROUP A P6 — BOMB CHANNEL (Van-ruled mechanism exception,
@@ -658,6 +658,15 @@ KO_CHANCE_SCALE                 = 0.5
 # untouched. Nothing is deleted; the writers remain in place so a
 # flip of this flag back to True is a byte-identical restoration.
 DOCTOR_STOPPAGES_ENABLED        = False
+
+# KO-BUILD1 (2026-12-22). Knockdown and knockout dials.
+# Old behaviour is restored byte-identical by: 12, 12, False,
+# 0.0, 1.0 and FINISH_LEG_KICK_ACCUM_THRESHOLD = 6.
+KD_HEAD_AMOUNT_T                = 1.0    # knockdown line (baseline literal was 12; Step B: 1.0)
+ROCK_HEAD_AMOUNT_T              = 2.0    # rocked line, separate from KD line (Step B: 2.0)
+KD_FEET_ONLY                    = True   # knockdowns only on feet or in clinch (Step B: True)
+KO_OUT_COLD_BASE                = 0.9    # out-cold roll chance at a KD (F2 formula) — tuned in Step 3b
+STAND_STOP_MULT                 = 0.1    # stoppage-chance mult; standing/clinch AND head — tuned in Step 3a
 
 # P5-B4 JUDGE SCORING WEIGHTS (2026-09-05, item 4, sibling of #22).
 # Van's stated target: wrestler share on split rounds (one fighter
@@ -800,6 +809,17 @@ def check_stoppage(defender_state, defender, context: dict) -> Optional[str]:
     p = FINISH_CURVE_STEEPNESS * (slack / critical_line) ** 2
     if context.get('is_between_round', False):
         p *= FINISH_BETWEEN_ROUND_MULT
+    # KO-BUILD1 STEP A — STAND_STOP_MULT applies on the feet or in the
+    # clinch AND only when the finishing strike is to the head. Both
+    # context['position'] and context['target_area'] are set by fi
+    # before the call. Guarded on `STAND_STOP_MULT != 1.0` so neutral
+    # value introduces no arithmetic change (p *= 1.0 is still a no-op
+    # but the guard also makes the intent explicit to readers).
+    if STAND_STOP_MULT != 1.0:
+        _pos_str = str(context.get('position', '') or '').upper()
+        if (('STANDING' in _pos_str or 'CLINCH' in _pos_str)
+                and context.get('target_area') == 'head'):
+            p *= STAND_STOP_MULT
     p = min(0.95, p)
 
     if random.random() >= p:
@@ -971,8 +991,16 @@ class FighterState:
     chin_rating: int = 60
     composure_rating: int = 60
 
-    def apply_damage(self, amount: float, target: str = "head") -> Tuple[bool, bool]:
-        """Apply damage and return (is_knockdown, is_finish)."""
+    def apply_damage(self, amount: float, target: str = "head",
+                      striker_power: Optional[int] = None,
+                      on_feet: Optional[bool] = None) -> Tuple[bool, bool]:
+        """Apply damage and return (is_knockdown, is_finish).
+
+        KO-BUILD1 STEP A: `striker_power` and `on_feet` arrive as kwargs
+        (fi passes them before each head-strike call). At the neutral
+        dial values (KD_FEET_ONLY=False, KO_OUT_COLD_BASE=0.0) neither
+        argument is consulted — identical random stream as pre-A.
+        """
         self.damage.apply_damage(amount, target)
         self.health = max(0, self.health - amount)
         self.momentum = max(0, self.momentum - amount * 0.5)
@@ -988,7 +1016,11 @@ class FighterState:
             _body_tko_chance = min(0.40, (self.damage.body - 65) * 0.04)
             if random.random() < _body_tko_chance:
                 is_finish = True
-        elif target == "head" and amount >= 12:
+        elif target == "head" and (amount >= KD_HEAD_AMOUNT_T
+                                    or amount >= ROCK_HEAD_AMOUNT_T):
+            # KO-BUILD1 STEP A: outer gate now fires when a KD roll OR a
+            # rocked roll is possible. At neutral (both = 12) this is
+            # byte-identical to the previous `amount >= 12` gate.
             # ── Chin erosion — knockdowns make next finish easier ──
             # Each prior KD adds 4 to _chin_erosion; multiplier scales
             # KD + rock chance up to 1.30× at 12 points of erosion.
@@ -1016,34 +1048,58 @@ class FighterState:
                                           min(CHIN_ROCK_RESIST_CAP, 1.0 - _rk_delta))
             except ImportError:
                 pass
-            if random.random() < amount * 0.015 * _erosion_mult * _chin_kd_mult:
-                is_knockdown = True
-                self.knockdowns_this_round += 1
-                self.knockdowns_total += 1
-                # Cumulative tax — represents real damage.
-                self._chin_erosion = _erosion + 4
-            elif random.random() < amount * 0.025 * _erosion_mult * _chin_rock_mult:
-                self.is_rocked = True
-                # ── Rock stamina drain ────────────────
-                # Absorbing a rocking shot changes breathing —
-                # legs get heavy immediately.
-                self.spend_stamina(4)
-                # HIGH RECOVERY: Shake off cobwebs faster
-                reduction = 1 if self.recovery_rating >= 80 else 0
-                # P3-4c — COMPOSURE modulation of rock_duration. Behind
-                # flag; OFF → byte-identical to pre-wire.
-                _composure_dur_mult = 1.0
-                try:
-                    import window_registry as _wreg_dur
-                    if _wreg_dur.FI_COMPOSURE_WIRING_ENABLED:
-                        _comp_stat = getattr(self, 'composure_rating', 60)
-                        _dur_delta = COMPOSURE_ROCK_DUR_SPREAD * ((_comp_stat - 60) / 40.0)
-                        _composure_dur_mult = max(COMPOSURE_ROCK_DUR_FLOOR,
-                            min(COMPOSURE_ROCK_DUR_CAP, 1.0 - _dur_delta))
-                except ImportError:
-                    pass
-                _raw_dur = random.randint(1, 3) - reduction
-                self.rock_duration = max(1, int(round(_raw_dur * _composure_dur_mult)))
+            # KO-BUILD1 STEP A: KD gate reads KD_HEAD_AMOUNT_T + KD_FEET_ONLY.
+            # At neutral (12, False) `(not KD_FEET_ONLY or on_feet is not False)` is True
+            # and `amount >= KD_HEAD_AMOUNT_T` is the former `amount >= 12`;
+            # the KD random is consumed in the same conditions as pre-A.
+            _kd_hit = False
+            # on_feet=None (the caller did not say) counts as standing.
+            if amount >= KD_HEAD_AMOUNT_T and (not KD_FEET_ONLY or on_feet is not False):
+                if random.random() < amount * 0.015 * _erosion_mult * _chin_kd_mult:
+                    is_knockdown = True
+                    self.knockdowns_this_round += 1
+                    self.knockdowns_total += 1
+                    # Cumulative tax — represents real damage.
+                    self._chin_erosion = _erosion + 4
+                    _kd_hit = True
+                    # KO-BUILD1 STEP A — OUT-COLD roll at the knockdown.
+                    # Guarded on `KO_OUT_COLD_BASE > 0.0` so no random
+                    # draw is consumed at the neutral value 0.0.
+                    if KO_OUT_COLD_BASE > 0.0:
+                        _sp_term = (striker_power if striker_power is not None else 70) / 70.0
+                        _chin_term = max(0.5, getattr(self, 'chin_rating', 70) / 70.0)
+                        _hp_term = max(0.1, getattr(self, 'health', 100.0) / 100.0)
+                        _dmg_term = amount / 10.0
+                        _p_oc = min(0.95, KO_OUT_COLD_BASE * _sp_term * _dmg_term
+                                           / (_chin_term * _hp_term))
+                        if random.random() < _p_oc:
+                            self.health = 0.0
+            # KO-BUILD1 STEP A: ROCK gate reads ROCK_HEAD_AMOUNT_T. At
+            # neutral (12) and KD miss, the rock random is consumed in
+            # the same conditions as the pre-A `elif` above.
+            if not _kd_hit and amount >= ROCK_HEAD_AMOUNT_T:
+                if random.random() < amount * 0.025 * _erosion_mult * _chin_rock_mult:
+                    self.is_rocked = True
+                    # ── Rock stamina drain ────────────────
+                    # Absorbing a rocking shot changes breathing —
+                    # legs get heavy immediately.
+                    self.spend_stamina(4)
+                    # HIGH RECOVERY: Shake off cobwebs faster
+                    reduction = 1 if self.recovery_rating >= 80 else 0
+                    # P3-4c — COMPOSURE modulation of rock_duration. Behind
+                    # flag; OFF → byte-identical to pre-wire.
+                    _composure_dur_mult = 1.0
+                    try:
+                        import window_registry as _wreg_dur
+                        if _wreg_dur.FI_COMPOSURE_WIRING_ENABLED:
+                            _comp_stat = getattr(self, 'composure_rating', 60)
+                            _dur_delta = COMPOSURE_ROCK_DUR_SPREAD * ((_comp_stat - 60) / 40.0)
+                            _composure_dur_mult = max(COMPOSURE_ROCK_DUR_FLOOR,
+                                min(COMPOSURE_ROCK_DUR_CAP, 1.0 - _dur_delta))
+                    except ImportError:
+                        pass
+                    _raw_dur = random.randint(1, 3) - reduction
+                    self.rock_duration = max(1, int(round(_raw_dur * _composure_dur_mult)))
         
         return is_knockdown, is_finish
     

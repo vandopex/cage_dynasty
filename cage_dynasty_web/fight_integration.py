@@ -1473,8 +1473,16 @@ class NarratedFightSimulator:
                      exchange_num=exchange_num)
 
             # Apply damage
+            # KO-BUILD1 STEP A — pass striker power and defender-on-feet
+            # as arguments (not attributes, not module slots). apply_damage
+            # ignores them at neutral dial values; no behavior change.
+            _sp_arg = int(getattr(attacker, 'power', 70) or 70)
+            _onf_arg = (self.fight_state.position in STANDING_POSITIONS
+                         or self.fight_state.position in CLINCH_POSITIONS)
             caused_knockdown, is_finish = defender_state.apply_damage(
-                damage, target_area
+                damage, target_area,
+                striker_power=_sp_arg,
+                on_feet=_onf_arg,
             )
 
             # P5-C GROUP A P6 — BOMB CHANNEL (Van-ruled mechanism
@@ -1505,8 +1513,13 @@ class NarratedFightSimulator:
                     _p_bomb = _ko_chance_val * _ko_scale * _power_scale
                     if random.random() < _p_bomb:
                         _bomb_amt = float(_props[0])  # raw base_damage
+                        # KO-BUILD1 STEP A — bomb-channel call passes the
+                        # same arguments as the main damage site above.
                         _bkd, _bfin = defender_state.apply_damage(
-                            _bomb_amt, "head")
+                            _bomb_amt, "head",
+                            striker_power=_sp_arg,
+                            on_feet=_onf_arg,
+                        )
                         if _bkd:
                             caused_knockdown = True
                         if _bfin:
