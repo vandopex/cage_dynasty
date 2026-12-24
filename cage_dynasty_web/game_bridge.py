@@ -7719,6 +7719,11 @@ class GameBridge:
                     'weight_class':  f.get('weight_class', '') if isinstance(f, dict) else '',
                     'fight_id':      f.get('fight_id',      '') if isinstance(f, dict) else '',
                     'week':          f.get('week',          0) if isinstance(f, dict) else 0,
+                    # LABELS1 PIECE A round 2: forward the stored row's
+                    # was_title_fight so the template's defense-icon gate
+                    # and the belt-lost block can read it. Missing on the
+                    # raw row → False.
+                    'was_title_fight': bool(f.get('was_title_fight', False)) if isinstance(f, dict) else False,
                 }
                 for f in history[-10:]
             ],

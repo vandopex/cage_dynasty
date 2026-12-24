@@ -263,7 +263,7 @@
             {% if wins > 0 %}
             <div style="font-size:.7rem;color:var(--text-muted);
                         margin-bottom:var(--spacing-md);letter-spacing:.05em;">
-                By KO {{ ko_w }} · By SUB {{ sub_w }} · By DEC {{ dec_w }}
+                By KO/TKO {{ ko_w }} · By SUB {{ sub_w }} · By DEC {{ dec_w }}
             </div>
             {% endif %}
 
@@ -288,15 +288,30 @@
                     <span style="font-size:.7rem;color:{{ phase_color }};margin-left:4px;">{{ phase }}</span>
                 </span>
                 {% if fighter.height %}<span>📏 {{ fighter.height }}</span>{% endif %}
-                {% if fighter.reach %}<span>↔️ {{ fighter.reach }}" reach</span>{% endif %}
+                {% if fighter.reach %}<span>↔️ {{ fighter.reach }} reach</span>{% endif %}
             </div>
 
-            {# Weight cut indicator — natural class differs from current #}
+            {# Weight-class indicator — natural class differs from current.
+               LABELS1 PIECE A: direction read from WEIGHT_CLASSES order
+               (lightest → heaviest). Natural LIGHTER than current = moved
+               up a division ("Fighting up from"); natural HEAVIER than
+               current = dropped down a division ("Cutting from"). #}
             {% if fighter.natural_weight_class
                   and fighter.natural_weight_class != fighter.weight_class %}
+            {% set _wc_order = ["Strawweight","Flyweight","Bantamweight",
+                                "Featherweight","Lightweight","Welterweight",
+                                "Middleweight","Light Heavyweight","Heavyweight"] %}
+            {% set _nat_i = (_wc_order.index(fighter.natural_weight_class)
+                             if fighter.natural_weight_class in _wc_order else -1) %}
+            {% set _cur_i = (_wc_order.index(fighter.weight_class)
+                             if fighter.weight_class in _wc_order else -1) %}
             <div style="font-size:.72rem;color:var(--warning, #f59e0b);
                         margin-top:4px;">
+                {% if _nat_i >= 0 and _cur_i >= 0 and _nat_i < _cur_i %}
+                ⬆️ Fighting up from {{ fighter.natural_weight_class }}
+                {% else %}
                 ✂️ Cutting from {{ fighter.natural_weight_class }}
+                {% endif %}
                 {% if fighter.body_frame and fighter.body_frame >= 8 %}
                 · Natural {{ fighter.natural_weight_class }}
                 {% endif %}
@@ -1102,12 +1117,15 @@
 {# ═══════════════════════════════════════════════════════════
    FIGHT HISTORY
 ══════════════════════════════════════════════════════════════ #}
-{# Detect former-champion status: fighter is not currently champion
-   but has at least one prior title fight in their history. #}
+{# Detect former-champion status: fighter has a prior reign in
+   belt_history whose lost_event_number is set — i.e., he actually
+   held a belt and then lost it. A fighter who only LOST a title
+   fight without ever holding the belt is a failed challenger, not
+   a former champion. LABELS1 STEP 4. #}
 {% set former_champ = namespace(detected=false) %}
 {% if not fighter.is_champion %}
-    {% for _fh in (fighter.fight_history or []) %}
-        {% if _fh.get('was_title_fight') %}
+    {% for _r in (belt_history or []) %}
+        {% if _r.get('lost_event_number') is not none %}
             {% set former_champ.detected = true %}
         {% endif %}
     {% endfor %}
@@ -1240,10 +1258,23 @@
                 </span>
                 {% if bns.won %}
                 <span title="Won championship" style="margin-left:4px;">🏆</span>
-                {% elif bns.defended %}
+                {% elif bns.defended and fight.was_title_fight %}
                 <span title="Title defense" style="margin-left:4px;">🛡️</span>
                 {% endif %}
-                {% if fight.was_title_fight and not is_win and not is_draw %}
+                {# Belt lost: fire only when THIS row's event is the
+                   event where one of this fighter's reigns ended
+                   (lost_event_number). A failed challenger who lost
+                   a title fight he was never holding gets nothing.
+                   LABELS1 STEP 4. #}
+                {% set _blm = namespace(fire=false) %}
+                {% if fight.get('result') == 'L' and fight.get('event_number') is not none %}
+                    {% for _r in (belt_history or []) %}
+                        {% if _r.get('lost_event_number') == fight.event_number %}
+                            {% set _blm.fire = true %}
+                        {% endif %}
+                    {% endfor %}
+                {% endif %}
+                {% if _blm.fire %}
                 <div style="font-size:.55rem;color:var(--text-muted);
                             margin-top:1px;letter-spacing:.04em;">
                     Belt lost
