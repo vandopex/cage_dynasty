@@ -314,7 +314,11 @@ def compute_yearly_awards(
         total        = round_bonus + opp_bonus + title_bonus  # no method_bonus for SOTY
         return (total, -f.week, f.winner_id)
 
-    ko_fights = [f for f in all_year_fights if f.method in ('KO', 'TKO')]
+    # LABELS1 PIECE B: when the year has any pure KO, pick from those only;
+    # otherwise fall back to the KO/TKO bucket (today's behavior) so a KO-less
+    # year still names a winner.
+    _pure_ko = [f for f in all_year_fights if f.method == 'KO']
+    ko_fights = _pure_ko if _pure_ko else [f for f in all_year_fights if f.method in ('KO', 'TKO')]
     if ko_fights:
         ko = max(ko_fights, key=_score_ko)
         _rnd = ko.round_finished if ko.round_finished is not None else '?'
