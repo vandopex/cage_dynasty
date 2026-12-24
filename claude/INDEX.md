@@ -111,6 +111,7 @@ Moved verbatim from `CLAUDE.md` on 2026-12-21 (ARCHIVE5). Source: `CLAUDE.md` at
 - `claude/ko_tko_filing_2026-12-21.md` - KO-TKO read-only phases 0 to 0e and DOC-STOP-OFF1 (`ea5dee6`): why knockouts and knockdowns are rare (the 12-damage line, the C45 damage dial, the bomb channel), Van's rulings of 2026-12-21 (real knockouts, no doctor stoppages, knockdowns in 30-40% of fights, submissions 19-26%, corner stoppage kept, DIAL-DEPENDENTS-RULE1), the doctor-stoppage switch and its gates, statements filed false.
 - `claude/ko_build_filing_2026-12-22.md` - KO-BUILD1 (`fcac73c`), real knockouts: Van's rulings of 2026-12-22 in his words (method-mix bands, decision floor, working ranges, F2, submissions, division-move limit), the four sandboxes and why each candidate was kept or dropped, what the build changed, its gates and before/after table, the dial-dependent threshold counts, what is not measured, statements filed false.
 - `claude/render_deploy_2026-12-21_071e726.md` - Render deploy of `071e726` (DOC-STOP-OFF1 live): Van's pasted log verbatim with its sha256, the prediction, his after reading ("no stoppage"); accepted on proof; no before reading was taken.
+- `claude/render_deploy_2026-12-22_95a6d55.md` - Render deploy of `95a6d55` (KO-BUILD1, real knockouts, live): Van's pasted log verbatim with its sha256, the prediction, his before and after readings of five champions' pages (0 KO rows in 16 fights, then 5 in 18); accepted on proof.
 
 ## Pointers moved from CLAUDE.md Key constants (lines 508-525 and 555-564)
 

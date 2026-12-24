@@ -66,7 +66,7 @@ filing is Van-reported and labelled so.
 12. Filing: `claude/render_deploy_<date>_<sha7>.md`, tracked. It holds the
     stored log verbatim with its sha256, the dashboard header and Van's
     readings labelled Van-reported, the step 8 results, and step 11. It
-    cites this file's version. The backlog row and the CLAUDE.md index
+    cites this file's version. The backlog row and the claude/INDEX.md index
     line point to it. Stop before commit, as for any docs.
 
 ## What this procedure cannot prove
