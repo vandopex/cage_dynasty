@@ -2086,6 +2086,17 @@ def is_clinch_fighter(fighter: FighterAttributes) -> bool:
 # ACTION DECISION ENGINE - STYLE AWARE
 # ============================================================================
 
+# SUB-LIFT1 BUILD (Van, 2026-12-24 ruling). For WRESTLER,
+# GROUND_AND_POUND and CLINCH_FIGHTER, fade the submission entry of
+# _STYLE_WEIGHTS with the actor's own submission skill: November
+# value at FADE_START and below, 1.0 at FADE_END and above, straight
+# line between. No other style changes.
+# With SUB_CUT_SKILL_FADE = False the code path is the pre-fade one.
+SUB_CUT_SKILL_FADE = True
+FADE_START = 70
+FADE_END = 85
+_SUB_FADE_STYLES = ("WRESTLER", "GROUND_AND_POUND", "CLINCH_FIGHTER")
+
 def select_action(
     fighter_attrs: FighterAttributes,
     opponent_attrs: FighterAttributes,
@@ -2559,6 +2570,24 @@ def select_action(
         _style_key, _style_key.replace(' ', '_'))
     _sw = _STYLE_WEIGHTS.get(_style_key,
         {"strike":1.0,"grapple":1.0,"submission":1.0})
+    # SUB-LIFT1 BUILD: skill-fade for WRESTLER/G&P/CLINCH submission
+    # weight. Switch gate (SUB_CUT_SKILL_FADE) and interpolation ends
+    # (FADE_START, FADE_END) are module-level constants defined above
+    # select_action. With the switch False this block is skipped and
+    # the code path is identical to the pre-fade one.
+    if SUB_CUT_SKILL_FADE and _style_key in _SUB_FADE_STYLES:
+        _november = _sw["submission"]
+        _subs = fighter_attrs.submissions
+        if _subs <= FADE_START:
+            _faded = _november
+        elif _subs >= FADE_END:
+            _faded = 1.0
+        else:
+            _t = (_subs - FADE_START) / (FADE_END - FADE_START)
+            _faded = _november + _t * (1.0 - _november)
+        if _faded != _november:
+            _sw = dict(_sw)
+            _sw["submission"] = _faded
     strike_weight = int(strike_weight * _sw["strike"])
     grapple_weight = int(grapple_weight * _sw["grapple"])
     sub_weight = int(sub_weight * _sw["submission"])
