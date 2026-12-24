@@ -3957,6 +3957,21 @@ class WorldInitializer:
             _fdata['body_frame'] = int(getattr(fighter, 'body_frame', _cb.BODY_FRAME_PERSIST_DEFAULT))
             _fdata['natural_weight_class'] = str(getattr(
                 fighter, 'natural_weight_class', fighter.weight_class))
+            # LABELS1 PIECE C: carry the height and reach the generator
+            # already rolled onto _fighter_data as the strings the profile
+            # page expects. No new random draw — reuses the int-cm values
+            # on GeneratedFighter. New worlds only; a fighter whose _fdata
+            # has no height/reach key keeps today's default (the
+            # _convert_real_fighter fallback at game_bridge.py:7673-7674).
+            _h_cm = int(getattr(fighter, 'height', 0) or 0)
+            _r_cm = int(getattr(fighter, 'reach', 0) or 0)
+            if _h_cm > 0:
+                _total_in = int(round(_h_cm / _cb.CM_PER_INCH))
+                _ft = _total_in // _cb.INCHES_PER_FOOT
+                _in = _total_in % _cb.INCHES_PER_FOOT
+                _fdata['height'] = f"{_ft}'{_in}\""
+            if _r_cm > 0:
+                _fdata['reach'] = f"{int(round(_r_cm / _cb.CM_PER_INCH))}\""
             # Ship K5: persist personality
             _fdata['personality'] = str(getattr(
                 fighter, 'personality', 'Competitor'))

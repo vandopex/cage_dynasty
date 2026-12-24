@@ -119,6 +119,11 @@ HEIGHT_NOISE_HI = 8
 REACH_NOISE_LO = -3
 REACH_NOISE_HI = 10
 
+# LABELS1 PIECE C: unit conversion for the profile page's feet/inches
+# display. Not dials — fixed by the US customary system.
+INCHES_PER_FOOT = 12
+CM_PER_INCH = 2.54
+
 # Pound range per weight class (used by random.uniform for fighter weight).
 WEIGHT_CLASS_RANGES = {
     "Strawweight": (106, 115),
