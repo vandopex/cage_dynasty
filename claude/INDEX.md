@@ -113,6 +113,7 @@ Moved verbatim from `CLAUDE.md` on 2026-12-21 (ARCHIVE5). Source: `CLAUDE.md` at
 - `claude/render_deploy_2026-12-21_071e726.md` - Render deploy of `071e726` (DOC-STOP-OFF1 live): Van's pasted log verbatim with its sha256, the prediction, his after reading ("no stoppage"); accepted on proof; no before reading was taken.
 - `claude/render_deploy_2026-12-22_95a6d55.md` - Render deploy of `95a6d55` (KO-BUILD1, real knockouts, live): Van's pasted log verbatim with its sha256, the prediction, his before and after readings of five champions' pages (0 KO rows in 16 fights, then 5 in 18); accepted on proof.
 - `claude/render_deploy_2026-12-23_becc292.md` - Render deploy of `becc292` (HEIGHT-REACH1, AWARD-KO1, LABELS1 live): Van's pasted log verbatim with its sha256, the prediction, his before and after readings of champions' pages (5'10" on every page, then 5'4", 5'11", 6'7"); accepted on proof.
+- `claude/sub_lift_filing_2026-12-24.md` - SUB-LIFT1 (`6e0efdd`), submission cut fades with submission skill: Van's ruling of 2026-12-24 in his words, the read-only counts of attempts, lock-ins and finishes by style, the sandbox and why S1 and S3 were dropped, the control that proved the style weights wired and the second style table dead, the 40-seed before/after table, dial dependents, what is not covered, statements filed false.
 
 ## Pointers moved from CLAUDE.md Key constants (lines 508-525 and 555-564)
 

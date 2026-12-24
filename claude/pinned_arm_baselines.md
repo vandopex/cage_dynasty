@@ -4,7 +4,23 @@ Pin files live in `outputs/`, which git does not track; these hashes are the rec
 
 Save files carry timestamps and do not hash reproducibly.
 
-## Current (fcac73c onward; outputs/live_rest_leak1/arms/ko_build1_commit/)
+## Current (6e0efdd onward; outputs/sub_lift1_build/pins_switch_on_run1/)
+
+Re-pinned 2026-12-24 at commit `6e0efdd` (SUB-LIFT1, submission cut fades with submission skill). Seed 20261114. Two runs on the working tree before the commit produced byte-identical files, re-printed raw at the commit. With `SUB_CUT_SKILL_FADE` False the same tree reproduced the `fcac73c` values below.
+
+PROCEDURE, REQUIRED: every pin run starts Python with `PYTHONHASHSEED=0` set on the command line or exported by the calling shell. A run without it does not reproduce and is void.
+
+| arm | ext | sha256 |
+|---|---|---|
+| ai40 | snap | `53bdc9fa3a48bd75021a7a4034c34013d0f218c552b0c686efdd5f29785ce19a` |
+| neg | snap | `cd5af245929dc217b0af0cb3f5907f08d0d52467ccbcadd5de088553c668f11a` |
+| neg | bal | `efb1373756dacad13c255a5840285c73dec610ba8a298ec16e151b07b07eda26` |
+| offer | snap | `0af9edf5efd4cef557a57d8a9386bb9ddca2e8bd878b8ad225300d66b6ff4328` |
+| offer | bal | `ec58f63d9ddc42f78a3c93f20cc69260b91e2553d07665cf8ca72f0c7c92ac1c` |
+
+Reference hashes at `6e0efdd`, seed 20261114: simulated rows (1,325) `ee6cf1be946df10cadc964a7ffd9bd4936b4340cb4af47859541a7183fb0768f`; live 12 weeks (142 rows) `77105f19c9dacaa1d2e0e6c174236a0dc98840f0a54e32b52241e565d6ddb2aa`. They replace `bb2cec34d23864d58de37b7d2a95bd3b56ccbf11e0c4c207d49af3fceb836cbd` (1,307) and `34b3699e72edcc4a0caf5f5bae388435eb32d8fa53a73324bfe6bf8b6fceb46f` (148), which held from `fcac73c` to `984590a`.
+
+## Superseded 2026-12-24 (fcac73c to 984590a; outputs/live_rest_leak1/arms/ko_build1_commit/)
 
 Re-pinned 2026-12-22 at commit `fcac73c` (KO-BUILD1, real knockouts). Seed 20261114. Three runs produced byte-identical files: two on the working tree in step B and one after the last edit, before the commit. With every KO-BUILD1 dial at its old value the same tree reproduced the `ea5dee6` values below.
 
