@@ -4,7 +4,23 @@ Pin files live in `outputs/`, which git does not track; these hashes are the rec
 
 Save files carry timestamps and do not hash reproducibly.
 
-## Current (6e0efdd onward; outputs/sub_lift1_build/pins_switch_on_run1/)
+## Current (dda0eb8 onward; outputs/champ_nontitle_build/r2/pins_run/)
+
+Re-pinned 2026-12-25 at commit `dda0eb8` (CHAMP-NO-NONTITLE1, no non-title fights for a reigning champion in the simulated starting year). Seed 20261114. Three runs on the working tree before the commit produced byte-identical files, re-printed raw at the commit. With `SIM_CHAMP_NO_NONTITLE` False the same tree reproduced the `6e0efdd` values below.
+
+PROCEDURE, REQUIRED: every pin run starts Python with `PYTHONHASHSEED=0` set on the command line or exported by the calling shell. A run without it does not reproduce and is void.
+
+| arm | ext | sha256 |
+|---|---|---|
+| ai40 | snap | `02150e9f30122b4bedaf0263cf978328323a1fcabadb9451b74421e77392a922` |
+| neg | snap | `7b19bdb2400e964a036e3502ab8398950a090c8ccda4542e59d3bca58d4b9c67` |
+| neg | bal | `7136b83c0c4d383399f17b4b4f5ace2a53bfe58059eafabc6f5ddb0b84285e6d` |
+| offer | snap | `025bddf9ec484b84fa47dce77f74ab09c8b0628b6e0719a871494250ca87a2a0` |
+| offer | bal | `fd3772c2a30387b2ef8770260b9e9bc69617faaa910be40e775c860f57ee7577` |
+
+Reference hashes at `dda0eb8`, seed 20261114: simulated rows (1,325) `ab1bcb14eeb2cd7ba3ce3cebb0394b0536c5e81c45b4934ff881555c327023f5`; live 12 weeks (142 rows) `117710efed18f6091d22419ab6c999b0346fe15e459333c4c6d94a00f8459d4f`. They replace `ee6cf1be946df10cadc964a7ffd9bd4936b4340cb4af47859541a7183fb0768f` (1,325) and `77105f19c9dacaa1d2e0e6c174236a0dc98840f0a54e32b52241e565d6ddb2aa` (142), which held from `6e0efdd` to `bc7b7a5`.
+
+## Superseded 2026-12-25 (6e0efdd to bc7b7a5; outputs/sub_lift1_build/pins_switch_on_run1/)
 
 Re-pinned 2026-12-24 at commit `6e0efdd` (SUB-LIFT1, submission cut fades with submission skill). Seed 20261114. Two runs on the working tree before the commit produced byte-identical files, re-printed raw at the commit. With `SUB_CUT_SKILL_FADE` False the same tree reproduced the `fcac73c` values below.
 
