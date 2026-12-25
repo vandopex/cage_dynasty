@@ -729,6 +729,14 @@ AGGRESSION_DRAIN_SCALE_PATIENT = 0.10   # aggr<0: cost *= 1 - K*|aggr|*exec (was
 # dangerous"). Legacy `_legacy_*` sites keep their raw formulas as
 # dead-with-parent (retire at the next legacy-consolidation ship).
 COMPOSITE_STAMINA_FLOOR         = 0.5
+# SUB-LOCKIN1 (Van, 2026-12-25 ruling): raise the stamina floor for the
+# sub_lockin contest only, from COMPOSITE_STAMINA_FLOOR (0.5) to
+# SUB_LOCKIN_STAMINA_FLOOR (0.75). With SUB_LOCKIN_FLOOR_ON = False
+# the sub_lockin stamina scalars revert to COMPOSITE_STAMINA_FLOOR
+# (byte-equivalent to the pre-build path). No other reader of
+# COMPOSITE_STAMINA_FLOOR changes.
+SUB_LOCKIN_FLOOR_ON             = True
+SUB_LOCKIN_STAMINA_FLOOR        = 0.75
 
 
 def _finish_specialty_label(strike_val: str, target_area: str,
@@ -3823,8 +3831,10 @@ def attempt_submission(
     # additives; and the _sub_cap ceiling (P_MAX in CONTEST_P_MAX handles that
     # structurally). Skill differential is now analytical.
     a_eff_sub, d_eff_sub = _assemble_composite("sub_lockin", attacker, defender)
-    a_eff_sub *= max(COMPOSITE_STAMINA_FLOOR, attacker_state.stamina / 100)
-    d_eff_sub *= max(COMPOSITE_STAMINA_FLOOR, defender_state.stamina / 100)
+    # SUB-LOCKIN1: switch-gated stamina floor for the sub_lockin contest.
+    _sl_floor = SUB_LOCKIN_STAMINA_FLOOR if SUB_LOCKIN_FLOOR_ON else COMPOSITE_STAMINA_FLOOR
+    a_eff_sub *= max(_sl_floor, attacker_state.stamina / 100)
+    d_eff_sub *= max(_sl_floor, defender_state.stamina / 100)
     a_eff_sub *= random.uniform(0.85, 1.15)
     d_eff_sub *= random.uniform(0.85, 1.15)
     lock_in_chance = _p_c("sub_lockin", a_eff_sub, d_eff_sub)
