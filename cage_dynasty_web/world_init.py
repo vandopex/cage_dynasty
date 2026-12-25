@@ -1958,6 +1958,18 @@ class CampGenerator:
 # HISTORY SIMULATOR (Event-Based)
 # ============================================================================
 
+# CHAMP-NO-NONTITLE1 BUILD (Van, 2026-12-22 ruling): in the simulated
+# starting year, a reigning champion is not booked into a non-title fight.
+# With SIM_CHAMP_NO_NONTITLE = False the old path (prelims and
+# early_prelims may pick a champion as f1 and resolve to a non-title
+# fight) runs exactly. Live booking is untouched.
+SIM_CHAMP_NO_NONTITLE = True
+# Counter: how many prelims/early_prelims candidates were turned away
+# because they held a belt. Reset on each HistorySimulator run via
+# HistorySimulator.__init__ (per-instance). Module-level kept for the
+# switch; the counter is per-instance so multiple harness seeds keep
+# their own count.
+
 class HistorySimulator:
     """
     Simulates years of fight history with ACTUAL EVENTS.
@@ -2016,6 +2028,12 @@ class HistorySimulator:
 
         # Rankings cache
         self.division_rankings: Dict[str, List[Tuple[str, int]]] = {}  # wc -> [(fighter_id, rank)]
+
+        # CHAMP-NO-NONTITLE1 counter: how many times a champion was
+        # turned away from a non-title prelim/early-prelim slot. Read
+        # by gates; always allocated so attribute access is safe even
+        # when the switch is off.
+        self._champ_nontitle_blocked: int = 0
 
         # Aging-during-sim
         self.aging_system: Optional[AgingSystem] = AgingSystem() if AGING_AVAILABLE else None
@@ -2969,6 +2987,11 @@ class HistorySimulator:
                     break
                 if not is_available(f1.fighter_id):
                     continue
+                # CHAMP-NO-NONTITLE1: reigning champion must not be
+                # booked into this non-title prelim.
+                if SIM_CHAMP_NO_NONTITLE and getattr(f1, 'is_champion', False):
+                    self._champ_nontitle_blocked += 1
+                    continue
                 opponent = find_opponent_for(f1)
                 if opponent and is_available(opponent.fighter_id):
                     fight = make_fight(f1.fighter_id, opponent.fighter_id, False, "prelims")
@@ -2995,6 +3018,11 @@ class HistorySimulator:
                 if len(event.early_prelims) >= early_target:
                     break
                 if not is_available(f1.fighter_id):
+                    continue
+                # CHAMP-NO-NONTITLE1: reigning champion must not be
+                # booked into this non-title early prelim.
+                if SIM_CHAMP_NO_NONTITLE and getattr(f1, 'is_champion', False):
+                    self._champ_nontitle_blocked += 1
                     continue
                 opponent = find_opponent_for(f1)
                 if opponent and is_available(opponent.fighter_id):
