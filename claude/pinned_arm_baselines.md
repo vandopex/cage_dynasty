@@ -4,7 +4,23 @@ Pin files live in `outputs/`, which git does not track; these hashes are the rec
 
 Save files carry timestamps and do not hash reproducibly.
 
-## Current (dda0eb8 onward; outputs/champ_nontitle_build/r2/pins_run/)
+## Current (b6e24b8 onward; outputs/sub_lockin_build/pins_on_run1/)
+
+Re-pinned 2026-12-25 at commit `b6e24b8` (SUB-LOCKIN1, stamina floor 0.75 in the submission lock-in contest). Seed 20261114. Two runs on the working tree before the commit produced byte-identical files. With `SUB_LOCKIN_FLOOR_ON` False the same tree reproduced the `dda0eb8` values below.
+
+PROCEDURE, REQUIRED: every pin run starts Python with `PYTHONHASHSEED=0` set on the command line or exported by the calling shell. A run without it does not reproduce and is void.
+
+| arm | ext | sha256 |
+|---|---|---|
+| ai40 | snap | `640e39f8d31ce6849cccdaebb13b680d5e2f2e56419165a45ca585cf679af4d3` |
+| neg | snap | `0cbdc91f8133e2c4f6d53e61949da497f052bedf525c64c71472d7b6e04e3712` |
+| neg | bal | `2604f597e7e8314bd350ba498c7ce64992e557dece862cf52c5e8f9e43bc0b07` |
+| offer | snap | `12996e60328455a94de08bf9a0a5f6db3be8ff59c64f5f1d0893b8cd83a750d9` |
+| offer | bal | `1152c44529c436aa0ed1b46e01e56ff7203a848a4383593d218f8ab2bdcabe1b` |
+
+Reference hashes at `b6e24b8`, seed 20261114: simulated rows (1,329) `f25d613762040f0e1c1e715dd25058fa49f18d7674381e73f364a6fa6f88ac75`; live 12 weeks (148 rows) `8c1f5cfb130791fed661c40919136895f68240949baae088594e17366592ff35`. They replace `ab1bcb14eeb2cd7ba3ce3cebb0394b0536c5e81c45b4934ff881555c327023f5` (1,325) and `117710efed18f6091d22419ab6c999b0346fe15e459333c4c6d94a00f8459d4f` (142), which held from `dda0eb8` to `7b28d54`.
+
+## Superseded 2026-12-25 (dda0eb8 to 7b28d54; outputs/champ_nontitle_build/r2/pins_run/)
 
 Re-pinned 2026-12-25 at commit `dda0eb8` (CHAMP-NO-NONTITLE1, no non-title fights for a reigning champion in the simulated starting year). Seed 20261114. Three runs on the working tree before the commit produced byte-identical files, re-printed raw at the commit. With `SIM_CHAMP_NO_NONTITLE` False the same tree reproduced the `6e0efdd` values below.
 
