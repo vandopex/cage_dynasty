@@ -9752,7 +9752,17 @@ class GameBridge:
         loser_id    = fight_result.get("loser_id", "")
         player_won  = winner_id in player_ids
         player_lost = loser_id  in player_ids
-        if not player_won and not player_lost:
+        # DRAW-PAY1 (2026-12-26): a draw has no winner/loser; detect player
+        # participation via fighter1_id/fighter2_id and pay show money only
+        # (no win bonus). Show money == base; win bonus == another base on top.
+        _f1 = fight_result.get("fighter1_id", "")
+        _f2 = fight_result.get("fighter2_id", "")
+        _is_draw_pay = (
+            fight_result.get("method") == "Draw"
+            or (not winner_id and not loser_id)
+        )
+        player_drew = _is_draw_pay and (_f1 in player_ids or _f2 in player_ids)
+        if not player_won and not player_lost and not player_drew:
             return 0
 
         # If the fight had a negotiated purse, use it — that was the deal
@@ -9774,7 +9784,14 @@ class GameBridge:
                 r = self._get_fighter_rank(f)
                 return RANK_PURSES.get(r, 9_000) if r is not None else 9_000
 
-            fid = winner_id if player_won else loser_id
+            # DRAW-PAY1: on a drawn fight neither winner_id nor loser_id names
+            # the player; fall back to whichever participant is in player_ids.
+            if player_won:
+                fid = winner_id
+            elif player_lost:
+                fid = loser_id
+            else:
+                fid = _f1 if _f1 in player_ids else _f2
             base = _rank_purse(fid)
 
         # ── Ship EC1 A1: card slot purse multiplier ───────
@@ -9798,7 +9815,12 @@ class GameBridge:
             earned = base       # show money only
 
         # Popularity multiplier — popular fighters earn more
-        player_fid = fight_result.get("winner_id") if player_won else fight_result.get("loser_id")
+        if player_won:
+            player_fid = fight_result.get("winner_id")
+        elif player_lost:
+            player_fid = fight_result.get("loser_id")
+        else:  # DRAW-PAY1: drew
+            player_fid = _f1 if _f1 in player_ids else _f2
         if player_fid and self._game_state:
             pf = self._game_state.get_fighter(player_fid)
             pop = getattr(pf, 'popularity', 10) if pf else 10
