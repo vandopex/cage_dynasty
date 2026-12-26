@@ -960,6 +960,138 @@ class RivalrySystem:
 # Global rivalry system instance
 _rivalry_system: Optional[RivalrySystem] = None
 
+# RIVALRY-EARNED1/R2 switch. OFF reproduces today exactly (process_fight
+# from pregen only; live path inert). ON routes every fight (pregen,
+# AI card, player) through earned_rivalry_decide.
+RIVALRY_EARNED_ON: bool = True
+
+# R2-B5: runtime counters. Starter ∈ {'rematch','belt','draw','split_maj','none'};
+# path ∈ {'pregen','ai_card','player'}.
+EARNED_STARTERS: Dict[str, int] = {}          # key = f'{path}:{starter}'
+EARNED_ELIGIBLE: Dict[str, int] = {}          # eligibility counts per path:kind
+EARNED_FAILURES: int = 0
+
+def earned_reset_counters() -> None:
+    """Reset starter + eligibility + failure counters (per-seed probe entry)."""
+    global EARNED_STARTERS, EARNED_ELIGIBLE, EARNED_FAILURES
+    EARNED_STARTERS = {}
+    EARNED_ELIGIBLE = {}
+    EARNED_FAILURES = 0
+
+def _bump(d, key):
+    d[key] = d.get(key, 0) + 1
+
+
+def earned_rivalry_decide(
+    rsys: "RivalrySystem",
+    context: "FightContext",
+    pair_fought_before: bool,
+    belt_changed: bool,
+    is_draw: bool,
+    decision_type: str,
+    upset_bonus: int = 0,
+    prior_fights: int = 0,
+    prior_winner_a_count: int = 0,
+    prior_winner_b_count: int = 0,
+    path: str = 'unknown',
+) -> Optional["Rivalry"]:
+    """RIVALRY-EARNED1/R2 shared decider.
+
+    - no rivalry yet: create one only if this is the pair's second-or-later
+      fight (pair_fought_before), or a belt changed hands (belt_changed),
+      or the fight is a draw (is_draw), or decision_type is split or
+      majority. Otherwise do nothing.
+    - rivalry exists: add score with today's modifiers plus upset_bonus,
+      record the fight. Second meeting fires the `rematch` modifier,
+      third+ fires `trilogy`.
+    - New rivalry on a rematch seeds prior fight count + head-to-head.
+
+    The caller passes `is_draw` and `decision_type` explicitly; the
+    decider no longer inspects context.method to classify.
+    """
+    global EARNED_FAILURES
+    try:
+        # Eligibility bookkeeping — one row per path:kind.
+        is_split_or_maj = decision_type in ('split','majority')
+        if pair_fought_before: _bump(EARNED_ELIGIBLE, f'{path}:rematch_eligible')
+        if belt_changed:       _bump(EARNED_ELIGIBLE, f'{path}:belt_eligible')
+        if is_draw:            _bump(EARNED_ELIGIBLE, f'{path}:draw_eligible')
+        if is_split_or_maj:    _bump(EARNED_ELIGIBLE, f'{path}:split_maj_eligible')
+        _bump(EARNED_ELIGIBLE, f'{path}:fights_observed')
+
+        existing = rsys.get_rivalry(context.fighter1_id, context.fighter2_id)
+        triggers = detect_rivalry_triggers(context)
+        if upset_bonus:
+            triggers.append(("upset", int(upset_bonus), "Upset"))
+
+        if existing is not None:
+            existing.record_fight(context.winner_id, is_draw=is_draw)
+            # R2-B4: rematch / trilogy modifiers on existing rivalry.
+            if existing.fights == 2:
+                triggers.append(("rematch",
+                    RIVALRY_SCORE_MODIFIERS.get("rematch", 10),
+                    "The rematch intensifies the rivalry"))
+            elif existing.fights >= 3:
+                triggers.append(("trilogy",
+                    RIVALRY_SCORE_MODIFIERS.get("trilogy", 20),
+                    "Trilogy status cemented"))
+            if context.fighter1_id == existing.fighter1_id:
+                existing.fighter1_name = context.fighter1_name or existing.fighter1_name
+                existing.fighter2_name = context.fighter2_name or existing.fighter2_name
+            else:
+                existing.fighter1_name = context.fighter2_name or existing.fighter1_name
+                existing.fighter2_name = context.fighter1_name or existing.fighter2_name
+            for event_type, score, description in triggers:
+                existing.add_score(score, event_type, description, context.fight_id)
+            rsys.add_rivalry(existing)
+            _bump(EARNED_STARTERS, f'{path}:update')
+            return existing
+
+        # No existing rivalry. Decide starter precedence: rematch > belt > draw > split_maj.
+        if pair_fought_before:
+            starter = 'rematch'
+        elif belt_changed:
+            starter = 'belt'
+        elif is_draw:
+            starter = 'draw'
+        elif is_split_or_maj:
+            starter = 'split_maj'
+        else:
+            _bump(EARNED_STARTERS, f'{path}:none')
+            return None
+
+        rivalry_type = determine_rivalry_type(context, None)
+        rivalry = Rivalry(
+            fighter1_id=context.fighter1_id,
+            fighter2_id=context.fighter2_id,
+            fighter1_name=context.fighter1_name,
+            fighter2_name=context.fighter2_name,
+            rivalry_type=rivalry_type,
+        )
+        # R2-B3: seed prior fight count + head-to-head on a rematch create.
+        if starter == 'rematch' and prior_fights > 0:
+            rivalry.fights = int(prior_fights)
+            rivalry.fighter1_wins = int(prior_winner_a_count)
+            rivalry.fighter2_wins = int(prior_winner_b_count)
+        rivalry.record_fight(context.winner_id, is_draw=is_draw)
+        # R2-B4: rematch / trilogy modifier on new rematch-start rivalry.
+        if rivalry.fights == 2:
+            triggers.append(("rematch",
+                RIVALRY_SCORE_MODIFIERS.get("rematch", 10),
+                "The rematch intensifies the rivalry"))
+        elif rivalry.fights >= 3:
+            triggers.append(("trilogy",
+                RIVALRY_SCORE_MODIFIERS.get("trilogy", 20),
+                "Trilogy status cemented"))
+        for event_type, score, description in triggers:
+            rivalry.add_score(score, event_type, description, context.fight_id)
+        rsys.add_rivalry(rivalry)
+        _bump(EARNED_STARTERS, f'{path}:{starter}')
+        return rivalry
+    except Exception:
+        EARNED_FAILURES += 1
+        return None
+
 
 def get_rivalry_system() -> RivalrySystem:
     """Get the global rivalry system instance"""

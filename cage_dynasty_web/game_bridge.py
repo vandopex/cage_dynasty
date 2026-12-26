@@ -13866,6 +13866,13 @@ class GameBridge:
             f2 = self._game_state.get_fighter(fight["fighter2_id"])
             if not f1 or not f2:
                 continue
+            # RIVALRY-EARNED1 pre-state snapshot (read-only, no RNG).
+            _r1_pre_f1_champ = bool(getattr(f1, 'is_champion', False))
+            _r1_pre_f2_champ = bool(getattr(f2, 'is_champion', False))
+            _r1_pair_fought_before = any(
+                isinstance(e, dict) and e.get('opponent_id') == f2.fighter_id
+                for e in (getattr(f1, 'fight_history', None) or [])
+            )
             # Skip if either fighter isn't cleared to fight (injury)
             if INJURY_AVAILABLE and self._injury_system:
                 _f1_clr = self._injury_system.is_cleared_to_fight(f1.fighter_id)
@@ -14137,6 +14144,48 @@ class GameBridge:
                 }
                 event["fights"].append(result)
                 print(f"   [DRAW] {f1.name} vs {f2.name} — Draw (R{rnd})")
+                # R2 draw hook (Path B / AI card) — call decider on draws too.
+                try:
+                    import rivalry as _r_mod
+                    if getattr(_r_mod, 'RIVALRY_EARNED_ON', False):
+                        # belt_changed cannot happen on draws; rivalry heat triggers pulled from detect_rivalry_triggers.
+                        _r2_prior = [e for e in (getattr(f1,'fight_history',None) or [])
+                                      if isinstance(e,dict) and e.get('opponent_id') == f2.fighter_id]
+                        _r2_prior_fights = len(_r2_prior)
+                        _r2_wa = sum(1 for e in _r2_prior if e.get('result') == 'W')
+                        _r2_wb = sum(1 for e in _r2_prior if e.get('result') == 'L')
+                        from rivalry import FightContext as _R1FC
+                        _r1_ctx = _R1FC(
+                            fight_id=fight.get('fight_id') or f"fight_{f1.fighter_id}_{f2.fighter_id}",
+                            fighter1_id=f1.fighter_id,
+                            fighter2_id=f2.fighter_id,
+                            fighter1_name=f1.name,
+                            fighter2_name=f2.name,
+                            winner_id=None,
+                            method='Draw',
+                            is_title_fight=bool(fight.get('is_title_fight', False)),
+                            is_main_event=(fight.get('card_slot','') == 'main_event'),
+                            round_ended=rnd,
+                            total_rounds=fight.get('total_rounds', 3),
+                            was_close=False,
+                            was_controversial=False,
+                        )
+                        _r_mod.earned_rivalry_decide(
+                            _r_mod.get_rivalry_system(), _r1_ctx,
+                            pair_fought_before=_r2_prior_fights > 0,
+                            belt_changed=False,
+                            is_draw=True,
+                            decision_type='none',
+                            upset_bonus=0,
+                            prior_fights=_r2_prior_fights,
+                            prior_winner_a_count=_r2_wa,
+                            prior_winner_b_count=_r2_wb,
+                            path='ai_card',
+                        )
+                except Exception as _r2_dex:
+                    import rivalry as _r_mod_err
+                    _r_mod_err.EARNED_FAILURES = getattr(_r_mod_err, 'EARNED_FAILURES', 0) + 1
+                    print(f"⚠️ R2 earned_rivalry_decide (AI card draw) failed: {_r2_dex}")
                 continue
 
             pre_w = pre_rank_snapshot.get(winner.fighter_id)
@@ -14328,6 +14377,91 @@ class GameBridge:
                     event_name   = event_name,
                     week         = week,
                 )
+
+            # RIVALRY-EARNED1 post-fight hook (Path B / AI card).
+            try:
+                import rivalry as _r_mod
+                if getattr(_r_mod, 'RIVALRY_EARNED_ON', False):
+                    _raw_eng_method = ''
+                    _eng_dec_type = ''
+                    try:
+                        _raw_eng_method = getattr(_eng, 'method', '') or ''
+                        _eng_dec_type = getattr(_eng, 'decision_type', '') or ''
+                    except NameError:
+                        pass
+                    _r1_dt = (_eng_dec_type.lower() or '') if _eng_dec_type else ''
+                    if not _r1_dt:
+                        if 'Split' in _raw_eng_method: _r1_dt = 'split'
+                        elif 'Majority' in _raw_eng_method: _r1_dt = 'majority'
+                        elif 'Unanimous' in _raw_eng_method: _r1_dt = 'unanimous'
+                        elif _raw_eng_method == 'Draw': _r1_dt = 'none'
+                        else: _r1_dt = 'none'
+                    if method not in ('DEC',): _r1_dt = 'none'
+                    # Stamp decision_type on the last 2 fh entries (winner + loser).
+                    try:
+                        if hasattr(winner,'fight_history') and winner.fight_history:
+                            winner.fight_history[-1]['decision_type'] = _r1_dt
+                        if hasattr(loser,'fight_history') and loser.fight_history:
+                            loser.fight_history[-1]['decision_type'] = _r1_dt
+                    except Exception:
+                        pass
+                    # belt_changed via pre/post champion state.
+                    _post_w_champ = bool(getattr(winner, 'is_champion', False))
+                    _post_l_champ = bool(getattr(loser, 'is_champion', False))
+                    _r1_belt_changed = (
+                        (_r1_pre_f1_champ != _post_w_champ and winner is f1) or
+                        (_r1_pre_f2_champ != _post_w_champ and winner is f2) or
+                        (_r1_pre_f1_champ != _post_l_champ and loser is f1) or
+                        (_r1_pre_f2_champ != _post_l_champ and loser is f2)
+                    )
+                    # upset: winner unranked or ranked >= 5 below top-10 loser.
+                    _r1_wr = pre_rank_snapshot.get(winner.fighter_id)
+                    _r1_lr = pre_rank_snapshot.get(loser.fighter_id)
+                    _r1_upset = 0
+                    if _r1_lr and _r1_lr > 0 and _r1_lr <= 10 and \
+                       (not _r1_wr or _r1_wr <= 0 or _r1_wr >= _r1_lr + 5):
+                        _r1_upset = 10
+                    # R2: prior-fight seed data for rematch starts.
+                    _r2_prior = [e for e in (getattr(winner,'fight_history',None) or [])
+                                  if isinstance(e,dict) and e.get('opponent_id') == loser.fighter_id
+                                     and e is not (winner.fight_history[-1] if winner.fight_history else None)]
+                    _r2_prior_fights = len(_r2_prior)
+                    _r2_wa = sum(1 for e in _r2_prior if e.get('result') == 'W')
+                    _r2_wb = sum(1 for e in _r2_prior if e.get('result') == 'L')
+                    _r2_is_draw = (method == 'Draw')
+                    # Build FightContext.
+                    from rivalry import FightContext as _R1FC
+                    _r1_ctx = _R1FC(
+                        fight_id=fight.get('fight_id') or f"fight_{winner.fighter_id}_{loser.fighter_id}",
+                        fighter1_id=winner.fighter_id,
+                        fighter2_id=loser.fighter_id,
+                        fighter1_name=winner.name,
+                        fighter2_name=loser.name,
+                        winner_id=(None if _r2_is_draw else winner.fighter_id),
+                        method=method,
+                        is_title_fight=bool(fight.get('is_title_fight', False)),
+                        is_main_event=(fight.get('card_slot','') == 'main_event'),
+                        round_ended=rnd,
+                        total_rounds=fight.get('total_rounds', 3),
+                        was_close=(method in ('SPLIT',)),
+                        was_controversial=False,
+                    )
+                    _r_mod.earned_rivalry_decide(
+                        _r_mod.get_rivalry_system(), _r1_ctx,
+                        pair_fought_before=_r1_pair_fought_before,
+                        belt_changed=_r1_belt_changed,
+                        is_draw=_r2_is_draw,
+                        decision_type=_r1_dt,
+                        upset_bonus=_r1_upset,
+                        prior_fights=_r2_prior_fights,
+                        prior_winner_a_count=_r2_wa,
+                        prior_winner_b_count=_r2_wb,
+                        path='ai_card',
+                    )
+            except Exception as _r1_exc:
+                import rivalry as _r_mod_err
+                _r_mod_err.EARNED_FAILURES = getattr(_r_mod_err, 'EARNED_FAILURES', 0) + 1
+                print(f"⚠️ R2 earned_rivalry_decide (AI card) failed: {_r1_exc}")
 
             # Terminal: one line per fight result
             slot_tag = {"main_event":"[ME]","co_main":"[CM]","main_card":"[MC]","prelim":"[PR]"}.get(fight.get("card_slot","prelim"),"[PR]")
@@ -18160,6 +18294,15 @@ class GameBridge:
 
         f1_id = fighter1.fighter_id
         f2_id = fighter2.fighter_id
+        # RIVALRY-EARNED1 pre-fight snapshot (read-only).
+        _r1_pre_f1_champ = bool(getattr(fighter1, 'is_champion', False))
+        _r1_pre_f2_champ = bool(getattr(fighter2, 'is_champion', False))
+        _r1_pair_fought_before = any(
+            isinstance(e, dict) and e.get('opponent_id') == f2_id
+            for e in (getattr(fighter1, 'fight_history', None) or [])
+        )
+        _r1_pre_f1_rank = self._get_fighter_rank(fighter1) if fighter1 else None
+        _r1_pre_f2_rank = self._get_fighter_rank(fighter2) if fighter2 else None
 
         # Pre-fight assembly extracted to _assemble_prefight for parity with
         # Path B and future MC odds. Same sub-methods, same order.
@@ -18551,6 +18694,82 @@ class GameBridge:
                     )
             except Exception as _te:
                 print(f"  ⚠️ Title history recording failed: {_te}")
+
+        # R2 post-fight hook (Path A / player). B2: draws DO fire the decider.
+        try:
+            import rivalry as _r_mod
+            if getattr(_r_mod, 'RIVALRY_EARNED_ON', False):
+                # decision_type from engine raw or explicit attribute
+                _raw = getattr(eng_result, 'method', '') or ''
+                _edt = getattr(eng_result, 'decision_type', '') or ''
+                _r1_dt = _edt.lower() if _edt else ''
+                if not _r1_dt:
+                    if 'Split' in _raw: _r1_dt = 'split'
+                    elif 'Majority' in _raw: _r1_dt = 'majority'
+                    elif 'Unanimous' in _raw: _r1_dt = 'unanimous'
+                    else: _r1_dt = 'none'
+                if method not in ('DEC','UNY DEC','SPLIT DEC','MAJ DEC'):
+                    _r1_dt = 'none'
+                # Stamp decision_type on the last 2 fh entries.
+                try:
+                    if winner and hasattr(winner,'fight_history') and winner.fight_history:
+                        winner.fight_history[-1]['decision_type'] = _r1_dt
+                    if loser and hasattr(loser,'fight_history') and loser.fight_history:
+                        loser.fight_history[-1]['decision_type'] = _r1_dt
+                except Exception: pass
+                # belt_changed from pre/post champion state
+                _post_f1_ch = bool(getattr(self._game_state.get_fighter(f1_id) if self._game_state else None, 'is_champion', False))
+                _post_f2_ch = bool(getattr(self._game_state.get_fighter(f2_id) if self._game_state else None, 'is_champion', False))
+                _r1_belt_changed = (_r1_pre_f1_champ != _post_f1_ch) or (_r1_pre_f2_champ != _post_f2_ch)
+                # For draws there's no winner/loser local; use fighter1 as the
+                # context's fighter1.
+                _w_obj = winner if winner is not None else fighter1
+                _l_obj = loser  if loser  is not None else fighter2
+                _r1_wr = _r1_pre_f1_rank if _w_obj is fighter1 else _r1_pre_f2_rank
+                _r1_lr = _r1_pre_f2_rank if _w_obj is fighter1 else _r1_pre_f1_rank
+                _r1_upset = 0
+                if (not _is_draw) and _r1_lr and _r1_lr > 0 and _r1_lr <= 10 and \
+                   (not _r1_wr or _r1_wr <= 0 or _r1_wr >= _r1_lr + 5):
+                    _r1_upset = 10
+                # R2 prior-fight seed.
+                _r2_prior = [e for e in (getattr(_w_obj,'fight_history',None) or [])
+                              if isinstance(e,dict) and e.get('opponent_id') == _l_obj.fighter_id
+                                 and e is not (_w_obj.fight_history[-1] if _w_obj.fight_history else None)]
+                _r2_prior_fights = len(_r2_prior)
+                _r2_wa = sum(1 for e in _r2_prior if e.get('result') == 'W')
+                _r2_wb = sum(1 for e in _r2_prior if e.get('result') == 'L')
+                from rivalry import FightContext as _R1FC
+                _r1_ctx = _R1FC(
+                    fight_id=fight.get('fight_id') or f"fight_{f1_id}_{f2_id}",
+                    fighter1_id=_w_obj.fighter_id,
+                    fighter2_id=_l_obj.fighter_id,
+                    fighter1_name=_w_obj.name,
+                    fighter2_name=_l_obj.name,
+                    winner_id=(None if _is_draw else _w_obj.fighter_id),
+                    method=method,
+                    is_title_fight=is_title_fight,
+                    is_main_event=is_main,
+                    round_ended=round_finished,
+                    total_rounds=total_rounds,
+                    was_close=('SPLIT' in method),
+                    was_controversial=False,
+                )
+                _r_mod.earned_rivalry_decide(
+                    _r_mod.get_rivalry_system(), _r1_ctx,
+                    pair_fought_before=_r1_pair_fought_before,
+                    belt_changed=_r1_belt_changed,
+                    is_draw=_is_draw,
+                    decision_type=_r1_dt,
+                    upset_bonus=_r1_upset,
+                    prior_fights=_r2_prior_fights,
+                    prior_winner_a_count=_r2_wa,
+                    prior_winner_b_count=_r2_wb,
+                    path='player',
+                )
+        except Exception as _r1_exc:
+            import rivalry as _r_mod_err
+            _r_mod_err.EARNED_FAILURES = getattr(_r_mod_err, 'EARNED_FAILURES', 0) + 1
+            print(f"⚠️ R2 earned_rivalry_decide (player) failed: {_r1_exc}")
 
         # ── Extract and cache commentary immediately ──────────────────
         # _engine_result is stripped on save (not serializable).

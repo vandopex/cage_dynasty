@@ -2255,6 +2255,9 @@ class HistorySimulator:
 
             # Extract collapsed method for existing consumers
             method = result.method
+            # RIVALRY-EARNED1 — capture raw decision type before collapse.
+            self._last_decision_type = (
+                getattr(result, 'decision_type', None) or '').lower() or 'none'
             if "KO" in method and "TKO" not in method:
                 method = "KO"
             elif "TKO" in method:
@@ -2404,12 +2407,14 @@ class HistorySimulator:
 
         # Handle title
         was_title_defense = False
+        _belt_changed_r1 = False  # RIVALRY-EARNED1 snapshot, read in rivalry block below
         if is_title_fight:
             weight_class = winner.weight_class
             old_champion_id = self.title_holders.get(weight_class)
-            
+
             if old_champion_id == loser.fighter_id:
                 # Title changes hands!
+                _belt_changed_r1 = True
                 loser.is_champion = False
                 winner.is_champion = True
                 self.title_holders[weight_class] = winner.fighter_id
@@ -2496,7 +2501,42 @@ class HistorySimulator:
                     was_close=(method == "SPLIT"),
                     was_controversial=False,
                 )
-                get_rivalry_system().process_fight(ctx)
+                import rivalry as _r_mod
+                if getattr(_r_mod, 'RIVALRY_EARNED_ON', False):
+                    # R2: shared decider.
+                    _prior_entries = [e for e in (getattr(winner, 'fight_history', None) or [])
+                                       if isinstance(e, dict) and e.get('opponent_id') == loser.fighter_id]
+                    _pair_fought_before = len(_prior_entries) > 0
+                    _prior_fights = len(_prior_entries)
+                    # Winner-side counts from winner's history (res='W' = this
+                    # fighter (winner) won that past fight)
+                    _prior_winner_a = sum(1 for e in _prior_entries if e.get('result') == 'W')
+                    _prior_winner_b = sum(1 for e in _prior_entries if e.get('result') == 'L')
+                    _wr = self._get_fighter_rank(winner.fighter_id, winner.weight_class)
+                    _lr = self._get_fighter_rank(loser.fighter_id, loser.weight_class)
+                    _lr_i = _lr if _lr is not None and _lr > 0 else None
+                    _wr_i = _wr if _wr is not None and _wr > 0 else None
+                    _upset_bonus = 0
+                    if _lr_i is not None and _lr_i <= 10 and (_wr_i is None or _wr_i >= _lr_i + 5):
+                        _upset_bonus = 10
+                    _dt = getattr(self, '_last_decision_type', 'none') or 'none'
+                    if method not in ('DEC', 'SPLIT'):
+                        _dt = 'none'
+                    _is_draw_pr = (method == 'DRAW')
+                    _r_mod.earned_rivalry_decide(
+                        get_rivalry_system(), ctx,
+                        pair_fought_before=_pair_fought_before,
+                        belt_changed=_belt_changed_r1,
+                        is_draw=_is_draw_pr,
+                        decision_type=_dt,
+                        upset_bonus=_upset_bonus,
+                        prior_fights=_prior_fights,
+                        prior_winner_a_count=_prior_winner_a,
+                        prior_winner_b_count=_prior_winner_b,
+                        path='pregen',
+                    )
+                else:
+                    get_rivalry_system().process_fight(ctx)
                 self.rivalry_seeded_count += 1
             except Exception:
                 self.rivalry_failed_count += 1
@@ -2562,9 +2602,22 @@ class HistorySimulator:
             "opponent_rank_at_fight": _winner_rank_now,
         }
 
+        # RIVALRY-EARNED1 — decision_type on fh entries, only when switch ON.
+        try:
+            import rivalry as _r_mod
+            if getattr(_r_mod, 'RIVALRY_EARNED_ON', False):
+                _dt = getattr(self, '_last_decision_type', 'none') or 'none'
+                # only decisions carry a decision_type; other methods get 'none'
+                if method not in ('DEC', 'SPLIT'):
+                    _dt = 'none'
+                fight_record_winner['decision_type'] = _dt
+                fight_record_loser['decision_type']  = _dt
+        except Exception:
+            pass
+
         winner.fight_history.append(fight_record_winner)
         loser.fight_history.append(fight_record_loser)
-        
+
         return fight
     
     def _get_fighter_rank(self, fighter_id: str, weight_class: str) -> Optional[int]:
