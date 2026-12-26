@@ -14102,9 +14102,56 @@ class GameBridge:
             # build a draw-shape result dict, append, and skip the rest of the
             # per-fight loop body (record mutations, fight history, rankings,
             # title record, terminal log all assume winner/loser non-None).
+            # DRAW-RECORD1 (2026-12-26): write one fh entry per fighter so
+            # fighter pages show the draw and the rivalry head-to-head reads a
+            # consistent count. Entries use result="D" and method="Draw".
+            # DRAW-RECORD1 PART 2 (2026-12-26): a "D" result BREAKS the
+            # win-streak loop (`if r == "W" else break`) and BREAKS the
+            # lose-streak loop (`if r == "L" else break`), so a draw ENDS
+            # both streaks. Cooldown reads lose_streak and sees 0 after a
+            # draw (cooldown == 0, same as a winner). Buzz / promotion
+            # readers that count wins skip D (continue). Measured truth
+            # table in outputs/draw_record_build3/tables/t_0b.md.
+            # decision_type="none" is stamped so every fh entry carries a
+            # decision_type key for readers that read it.
             if _is_draw_a:
                 f1.draws = getattr(f1, 'draws', 0) + 1
                 f2.draws = getattr(f2, 'draws', 0) + 1
+                _week_dr = week
+                _event_dr = event_name
+                _event_num_dr = self._event_number_from_name(event_name)
+                _dr_entry_f1 = {
+                    "opponent_name": f2.name,
+                    "opponent_id":   f2.fighter_id,
+                    "result":        "D",
+                    "method":        "Draw",
+                    "round_finished": rnd,
+                    "event_name":    event_name,
+                    "event_number":  _event_num_dr,
+                    "week":          _week_dr,
+                    "was_title_fight": fight.get("is_title_fight", False),
+                    "specialty_method":       "DRAW",
+                    "opponent_rank_at_fight": pre_rank_snapshot.get(f2.fighter_id),
+                    "decision_type": "none",
+                }
+                _dr_entry_f2 = {
+                    "opponent_name": f1.name,
+                    "opponent_id":   f1.fighter_id,
+                    "result":        "D",
+                    "method":        "Draw",
+                    "round_finished": rnd,
+                    "event_name":    event_name,
+                    "event_number":  _event_num_dr,
+                    "week":          _week_dr,
+                    "was_title_fight": fight.get("is_title_fight", False),
+                    "specialty_method":       "DRAW",
+                    "opponent_rank_at_fight": pre_rank_snapshot.get(f1.fighter_id),
+                    "decision_type": "none",
+                }
+                if not hasattr(f1, "fight_history"): f1.fight_history = []
+                if not hasattr(f2, "fight_history"): f2.fight_history = []
+                f1.fight_history.append(_dr_entry_f1)
+                f2.fight_history.append(_dr_entry_f2)
                 result = {
                     "fight_id":          fight["fight_id"],
                     "fighter1_id":       fight["fighter1_id"],
@@ -14148,9 +14195,14 @@ class GameBridge:
                 try:
                     import rivalry as _r_mod
                     if getattr(_r_mod, 'RIVALRY_EARNED_ON', False):
-                        # belt_changed cannot happen on draws; rivalry heat triggers pulled from detect_rivalry_triggers.
+                        # DRAW-RECORD1: exclude the just-written draw fh entry
+                        # from the prior-fights count so pair_fought_before
+                        # reflects the state before this fight.
+                        _r2_last = (f1.fight_history[-1]
+                                    if getattr(f1,'fight_history',None) else None)
                         _r2_prior = [e for e in (getattr(f1,'fight_history',None) or [])
-                                      if isinstance(e,dict) and e.get('opponent_id') == f2.fighter_id]
+                                      if isinstance(e,dict) and e.get('opponent_id') == f2.fighter_id
+                                         and e is not _r2_last]
                         _r2_prior_fights = len(_r2_prior)
                         _r2_wa = sum(1 for e in _r2_prior if e.get('result') == 'W')
                         _r2_wb = sum(1 for e in _r2_prior if e.get('result') == 'L')
@@ -18512,8 +18564,13 @@ class GameBridge:
                 print(f"  ⚠️  [EXPERIENCE] Failed for {fid}: {_xe}")
 
         # AI contract decrement (fallback fight path)
+        # DRAW-RECORD1 (2026-12-26): on draws winner/loser are None; fall back
+        # to fighter1 / fighter2 so the per-fighter contract decrement still
+        # runs. Decrement applies to both participants regardless of result.
         if self._game_state:
-            for _ftr_c2 in [winner, loser]:
+            _cd_iter = ([fighter1, fighter2] if _is_draw else [winner, loser])
+            for _ftr_c2 in _cd_iter:
+                if _ftr_c2 is None: continue
                 _cid2 = self._game_state.active_contracts.get(_ftr_c2.fighter_id)
                 if _cid2 and _cid2 in self._game_state._contract_data:
                     _cd2 = self._game_state._contract_data[_cid2]
@@ -18537,28 +18594,42 @@ class GameBridge:
             _eng_sub_type)
         _winner_rank_now = self._get_fighter_rank(winner) if winner else None
         _loser_rank_now  = self._get_fighter_rank(loser) if loser else None
+        # DRAW-RECORD1 (2026-12-26): on a draw, winner/loser are None. Iterate
+        # the two fighters directly with result="D" and method="Draw" so the
+        # fh loop below does not raise, the player page has a row to render,
+        # and the R2 player-draw hook (below) is reached.
+        _f1_rank_now = self._get_fighter_rank(fighter1)
+        _f2_rank_now = self._get_fighter_rank(fighter2)
 
         # Fight history — write BEFORE return so cooldown loop in advance_week
         # can read lose_streak correctly (Bug S).
-        for ftr, res, opp, _opp_rank in [
+        _fh_iter = ([
+            (fighter1, "D", fighter2, _f2_rank_now),
+            (fighter2, "D", fighter1, _f1_rank_now),
+        ] if _is_draw else [
             (winner, "W", loser,  _loser_rank_now),
             (loser,  "L", winner, _winner_rank_now),
-        ]:
+        ])
+        for ftr, res, opp, _opp_rank in _fh_iter:
             if not hasattr(ftr, "fight_history"):
                 ftr.fight_history = []
             ftr.fight_history.append({
                 "opponent_name":  opp.name,
                 "opponent_id":    opp.fighter_id,
                 "result":         res,
-                "method":         method,
+                "method":         ("Draw" if _is_draw else method),
                 "round_finished": round_finished,
                 "event_name":     fight.get("event_name", ""),
                 "event_number":   self._event_number_from_name(fight.get("event_name", "")),
                 "week":           self._game_state.week_number if self._game_state else 1,
                 "was_title_fight": is_title_fight,
                 # FINISH-DETAIL-PERSIST
-                "specialty_method":       _specialty,
+                "specialty_method":       ("DRAW" if _is_draw else _specialty),
                 "opponent_rank_at_fight": _opp_rank,
+                # DRAW-RECORD1 PART 2: stamp decision_type for draws so every
+                # fh entry has the key. Non-draw entries get their type
+                # stamped later from the engine-reroll scorecard.
+                **({"decision_type": "none"} if _is_draw else {}),
             })
 
         # Scorecard from engine if decision
