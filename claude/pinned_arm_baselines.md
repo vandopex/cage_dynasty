@@ -4,7 +4,27 @@ Pin files live in `outputs/`, which git does not track; these hashes are the rec
 
 Save files carry timestamps and do not hash reproducibly.
 
-## Current (b6e24b8 onward; outputs/sub_lockin_build/pins_on_run1/)
+## Current (2bf8121 onward; outputs/draw_record_build3/pins_post_commit/)
+
+Re-pinned 2026-12-26 at commit `481d8a4` (DRAW-PAY1), which follows `2bf8121` (DRAW-RECORD1) and `ab7a029` (RIVALRY-EARNED1). Seed 20261114. The build run and the run after the last commit produced the same five hashes. Three commits moved these values in two steps:
+
+- `ab7a029` (RIVALRY-EARNED1) changed neg.snap, offer.snap and both reference hashes. ai40.snap stayed `640e39f8d31ce6849cccdaebb13b680d5e2f2e56419165a45ca585cf679af4d3`; neg.bal and offer.bal did not change. Two runs identical. With `RIVALRY_EARNED_ON` False the same tree reproduced the `b6e24b8` values below.
+- `2bf8121` (DRAW-RECORD1) changed ai40.snap only. It has no switch.
+- `481d8a4` (DRAW-PAY1) changed none of the five and neither reference hash.
+
+PROCEDURE, REQUIRED: every pin run starts Python with `PYTHONHASHSEED=0` set on the command line or exported by the calling shell. A run without it does not reproduce and is void.
+
+| arm | ext | sha256 |
+|---|---|---|
+| ai40 | snap | `61fbe49d67e3ddb38861c2d2e8be3c717e30f8411f87532a8be10528a79a8e1c` |
+| neg | snap | `498f5b93b26b13ccb69aa03f4fecdb14575ef2fa398fff173ed8d017256e8174` |
+| neg | bal | `2604f597e7e8314bd350ba498c7ce64992e557dece862cf52c5e8f9e43bc0b07` |
+| offer | snap | `27ee6543438692359a8405787791ee760dc77b058a3f34489a929766c276b9c2` |
+| offer | bal | `1152c44529c436aa0ed1b46e01e56ff7203a848a4383593d218f8ab2bdcabe1b` |
+
+Reference hashes from `ab7a029` onward, seed 20261114: simulated rows (1,329) `a451356d0128e028fe6e60aa5fce5d1ab65c470d3d6ed019d24b40688c1690fc`; live 12 weeks (150 rows) `f0db297353856711098a37275735c487aeed48c38a489bda094c4b5eff79867e`. They replace `f25d613762040f0e1c1e715dd25058fa49f18d7674381e73f364a6fa6f88ac75` (1,329) and `8c1f5cfb130791fed661c40919136895f68240949baae088594e17366592ff35` (148), which held from `b6e24b8` to `dcb5dd3`.
+
+## Superseded 2026-12-26 (b6e24b8 to dcb5dd3; outputs/sub_lockin_build/pins_on_run1/)
 
 Re-pinned 2026-12-25 at commit `b6e24b8` (SUB-LOCKIN1, stamina floor 0.75 in the submission lock-in contest). Seed 20261114. Two runs on the working tree before the commit produced byte-identical files. With `SUB_LOCKIN_FLOOR_ON` False the same tree reproduced the `dda0eb8` values below.
 
