@@ -4,7 +4,23 @@ Pin files live in `outputs/`, which git does not track; these hashes are the rec
 
 Save files carry timestamps and do not hash reproducibly.
 
-## Current (2bf8121 onward; outputs/draw_record_build3/pins_post_commit/)
+## Current (d978211 onward; outputs/simyear_draw_s3/pins_rt_on_r1/)
+
+Re-pinned 2026-12-26 at commit `d978211` (SIMYEAR-DRAW1, starting-year draws recorded as draws; the commit's own message is "Backup pass: ignore outputs/, update cage_dynasty_web"). Seed 20261114. Two runs on the working tree that the commit captured produced byte-identical files (raw log read by the architect seat); cc reports two more identical runs on the clean tree at the commit. All five pins and both reference hashes changed: the fix alters records, rest and streaks inside the starting year, so the starting world differs. With `SIMYEAR_DRAW_RECORD_ON` forced False the same tree reproduced the `481d8a4` values below.
+
+PROCEDURE, REQUIRED: every pin run starts Python with `PYTHONHASHSEED=0` set on the command line or exported by the calling shell. A run without it does not reproduce and is void.
+
+| arm | ext | sha256 |
+|---|---|---|
+| ai40 | snap | `40c2007bc49bd293593e436169c1848beae7bbd8aa68ca0203b9f5277ec97893` |
+| neg | snap | `51bf8b60e09f6566d498c17d6a400a72d80b9a7e3a67744ed91d4bc82b3990e7` |
+| neg | bal | `4ee99a9ba7e9766609b5284ff27d8534cf7ce25756df71493a56648e5f30c39f` |
+| offer | snap | `32a41cd33b14c3543bef6efafe5248377db25999e27fad8018f5f01d9eb0c8bf` |
+| offer | bal | `4c24a71ada9468be97535a903dfc5fdf2237e555d1c8ce8812de0304302c782f` |
+
+Reference hashes from `d978211` onward, seed 20261114: simulated rows (1,315) `9f850586f8d2402be959ef134356ccd9ba41bc343e0b1ba77cbef6e84610dfce`; live 12 weeks (144 rows) `e99821da039a41088ef41daab09181fbe1b06e7e6851ccffb75187c3aef42a19`. They replace `a451356d0128e028fe6e60aa5fce5d1ab65c470d3d6ed019d24b40688c1690fc` (1,329) and `f0db297353856711098a37275735c487aeed48c38a489bda094c4b5eff79867e` (150), which held from `ab7a029` to `28ea3d2`.
+
+## Superseded 2026-12-26 by d978211 (2bf8121 to 28ea3d2; outputs/draw_record_build3/pins_post_commit/)
 
 Re-pinned 2026-12-26 at commit `481d8a4` (DRAW-PAY1), which follows `2bf8121` (DRAW-RECORD1) and `ab7a029` (RIVALRY-EARNED1). Seed 20261114. The build run and the run after the last commit produced the same five hashes. Three commits moved these values in two steps:
 
