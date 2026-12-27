@@ -1141,7 +1141,7 @@
             </span>
             {% endif %}
         </h3>
-        <span style="font-size:.75rem;color:var(--text-muted);">{{ wins }}W · {{ losses }}L</span>
+        <span style="font-size:.75rem;color:var(--text-muted);">{{ wins }}W · {{ losses }}L{% if (fighter.draws or 0) > 0 %} · {{ fighter.draws }}D{% endif %}</span>
     </div>
     <div style="padding:0;">
         {# Next scheduled fight — surfaces above past fights so the
@@ -1240,7 +1240,7 @@
                 {% elif _r_won_en < _fight_en
                         and (_r_lost_en is none
                              or _fight_en < _r_lost_en)
-                        and fight.get('result') == 'W' %}
+                        and fight.get('result') in ('W', 'D') %}
                     {% set bns.defended = true %}
                 {% endif %}
             {% endif %}

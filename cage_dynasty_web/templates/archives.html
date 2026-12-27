@@ -38,6 +38,7 @@
         {% for fight in event.fights[:4] %}
         {% set r1 = rankings.get(fight.get('fighter1_id',''), {}) %}
         {% set r2 = rankings.get(fight.get('fighter2_id',''), {}) %}
+        {% set _ar_draw = (fight.get('method') in ('Draw','DRAW') or (not fight.get('winner_id') and not fight.get('winner_name'))) %}
         <div style="display:flex;align-items:center;gap:8px;
                     padding:5px var(--spacing-md);
                     border-bottom:{% if not loop.last %}1px solid var(--border-color){% else %}none{% endif %};">
@@ -47,6 +48,15 @@
                          color:{% if fight.get('method') in ('KO','TKO') %}var(--blood-red){% elif fight.get('method')=='SUB' %}var(--info){% else %}var(--text-muted){% endif %};">
                 {{ fight.get('method','DEC') }}
             </span>
+            {% if _ar_draw %}
+            <span style="font-size:.8rem;color:var(--text-secondary);font-family:var(--font-display);">
+                {% if fight.get('fighter1_id') %}<a href="{{ url_for('fighter_profile', fighter_id=fight.get('fighter1_id')) }}" style="color:inherit;text-decoration:none;">{{ fight.get('fighter1_name','') }}</a>{% else %}{{ fight.get('fighter1_name','') }}{% endif %}
+            </span>
+            {% if r1.get('is_champion') or r2.get('is_champion') %}
+            <span style="font-size:.62rem;color:var(--gold);">C</span>
+            {% endif %}
+            <span style="font-size:.72rem;color:var(--text-muted);">vs {% if fight.get('fighter2_id') %}<a href="{{ url_for('fighter_profile', fighter_id=fight.get('fighter2_id')) }}" style="color:inherit;text-decoration:none;">{{ fight.get('fighter2_name','') }}</a>{% else %}{{ fight.get('fighter2_name','') }}{% endif %}</span>
+            {% else %}
             <span style="font-size:.8rem;color:var(--neon-green);font-family:var(--font-display);">
                 {% if fight.get('winner_id') %}<a href="{{ url_for('fighter_profile', fighter_id=fight.get('winner_id')) }}" style="color:var(--neon-green);text-decoration:none;">{{ fight.get('winner_name','') }}</a>{% else %}{{ fight.get('winner_name','') }}{% endif %}
             </span>
@@ -56,6 +66,7 @@
             <span style="font-size:.62rem;color:var(--info);">→ #{{ fight.winner_new_rank }}</span>
             {% endif %}
             <span style="font-size:.72rem;color:var(--text-muted);">def. {% if fight.get('loser_id') %}<a href="{{ url_for('fighter_profile', fighter_id=fight.get('loser_id')) }}" style="color:inherit;text-decoration:none;">{{ fight.get('loser_name','') }}</a>{% else %}{{ fight.get('loser_name','') }}{% endif %}</span>
+            {% endif %}
             {% if event.fotn and event.fotn.fight_id == fight.fight_id %}<span style="font-size:.72rem;color:var(--gold);">🔥</span>{% endif %}
         </div>
         {% endfor %}
