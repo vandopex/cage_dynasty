@@ -162,9 +162,15 @@ def _adapt_pregen_history(
             res = entry.get('result')
             if res == 'L':
                 continue  # winner side will emit
+            if res == 'D':
+                # SIMYEAR-DRAW1: a draw is accepted without a
+                # warning. It is a fight that is neither a win nor a loss,
+                # so KO/SUB-of-the-year (filtered by method) never names it
+                # as a win and FOTY's year_points gives neither side credit.
+                continue
             if res != 'W':
                 print(f"  ⚠️  [PREGEN-YEARLY-AWARDS1] skipped fight_history "
-                      f"entry for {fid}: result='{res}' (expected W or L)")
+                      f"entry for {fid}: result='{res}' (expected W, L, or D)")
                 continue
             opp_id = entry.get('opponent_id')
             if not opp_id:

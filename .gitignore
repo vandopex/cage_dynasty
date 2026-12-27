@@ -18,3 +18,21 @@ deploy.sh
 # Claude Code per-directory config (cc-created, not project artifact)
 .claude/
 cage_dynasty_web/.claude/
+
+# Added by backup pass
+venv/
+.venv/
+env/
+node_modules/
+*.log
+logs/
+.env
+.env.*
+!.env.example
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Generated run artifacts
+outputs/

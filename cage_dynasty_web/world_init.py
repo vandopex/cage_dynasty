@@ -252,6 +252,13 @@ except ImportError:
     except ImportError:
         pass
 
+# SIMYEAR-DRAW1 — default ON in production. The module constant can be
+# flipped OFF (e.g. in a probe) by setting
+# `world_init.SIMYEAR_DRAW_RECORD_ON = False` before new_game.
+SIMYEAR_DRAW_RECORD_ON: bool = True
+# Runtime counter — incremented on each draw the branch handles.
+SIMYEAR_DRAW_RECORD_COUNTER = 0
+
 # Traits System (for AI fighter trait assignment at world gen)
 TRAITS_AVAILABLE = False
 try:
@@ -2363,7 +2370,166 @@ class HistorySimulator:
         if not winner_id:
             winner_id, loser_id, method, round_ended, specialty_method = (
                 self.simulate_fight_simple(fighter1_id, fighter2_id))
-        
+
+        # SIMYEAR-DRAW1 — short-circuit draws before the win/loss / title /
+        # popularity / fh writes below. When OFF, the branch is skipped and
+        # legacy behaviour (f2 gets the W, f1 gets the L, title can transfer
+        # on a drawn title fight) stands.
+        if SIMYEAR_DRAW_RECORD_ON and method == 'DRAW':
+            global SIMYEAR_DRAW_RECORD_COUNTER
+            SIMYEAR_DRAW_RECORD_COUNTER += 1
+            f1 = self.fighters[fighter1_id]
+            f2 = self.fighters[fighter2_id]
+            # The win path uses `weight_class = winner.weight_class` at the title
+            # block and in fh entries; on a draw there is no winner, but both
+            # fighters are in the same weight class (title fights require it;
+            # non-title sim fights are also same-weight). Keep the same
+            # expression the win path uses — see R3.
+            weight_class = f1.weight_class
+            # Records: draws += 1 for both; wins/losses untouched.
+            f1.draws = getattr(f1, 'draws', 0) + 1
+            f2.draws = getattr(f2, 'draws', 0) + 1
+            # Streaks: a draw ends both streaks; set current_win_streak and
+            # current_loss_streak to 0 for both fighters.
+            f1.current_win_streak = 0
+            f1.current_loss_streak = 0
+            f2.current_win_streak = 0
+            f2.current_loss_streak = 0
+            # Title: Van ruling 2026-12-26 16:21 — a drawn title fight is a
+            # successful defense: belt kept, defense count +1, belt_history
+            # records a defense. Vacant-title draw: belt stays vacant, no
+            # defense recorded (there is no current champion to defend).
+            if is_title_fight:
+                _champ_id = self.title_holders.get(weight_class)
+                if _champ_id is not None:
+                    # Which participant is the champion?
+                    if _champ_id in (fighter1_id, fighter2_id):
+                        self.belt_history.record_title_defense(weight_class)
+                # vacant-title draw: belt stays vacant (do nothing).
+            # Popularity: skipped (no change on a draw, matching the live
+            # AI-card draw's non-handling of popularity).
+            # Last-fight week: both fighters still fought — record it.
+            f1.last_fight_week = current_week
+            f2.last_fight_week = current_week
+            self.fighter_last_fight[fighter1_id] = current_week
+            self.fighter_last_fight[fighter2_id] = current_week
+            # SIMYEAR-DRAW1 — booking: both fighters get the rest / next-
+            # bookable setting that a fighter gets after a decision when he is
+            # not on a losing streak (Van ruling 2026-12-20 "e"). No retirement
+            # roll fires (branch returns before _maybe_retire_post_fight).
+            try:
+                from matchmaking import calculate_cooldown as _calc_cd
+                for _ftr in (f1, f2):
+                    _cd = _calc_cd(is_champion=bool(getattr(_ftr, 'is_champion', False)),
+                                    lose_streak=0,
+                                    won_last_fight=False)
+                    _lead = 0
+                    if self._bridge is not None:
+                        _rank = 0 if _ftr.is_champion else self._get_fighter_rank(_ftr.fighter_id, _ftr.weight_class)
+                        _lead = self._bridge._weeks_out_for_fight(_rank, None)
+                    self._next_bookable[_ftr.fighter_id] = current_week + _cd + _lead
+                    self._next_bookable_cd_only[_ftr.fighter_id] = current_week + _cd
+            except Exception as _s2_cd_e:
+                print(f"⚠️  [SIMYEAR-DRAW1] next-bookable set FAILED on draw for {fighter1_id}/{fighter2_id}: {type(_s2_cd_e).__name__}: {_s2_cd_e}")
+            # Rank snapshots for fh entries.
+            _f1_rank_now = self._get_fighter_rank(fighter1_id, f1.weight_class)
+            _f2_rank_now = self._get_fighter_rank(fighter2_id, f2.weight_class)
+            # Rivalry decider as a draw starter.
+            if RIVALRY_AVAILABLE:
+                try:
+                    _is_main_event = (card_slot == 'main_event')
+                    _total_rounds = 5 if (is_title_fight or _is_main_event) else 3
+                    ctx = FightContext(
+                        fight_id=f'sim_{event_name}_{fighter1_id}',
+                        fighter1_id=fighter1_id,
+                        fighter2_id=fighter2_id,
+                        fighter1_name=f1.name,
+                        fighter2_name=f2.name,
+                        winner_id=None,
+                        method='DRAW',
+                        is_title_fight=is_title_fight,
+                        is_main_event=_is_main_event,
+                        round_ended=round_ended or 3,
+                        total_rounds=_total_rounds,
+                        was_close=False,
+                        was_controversial=False,
+                    )
+                    import rivalry as _r_mod_s1
+                    if getattr(_r_mod_s1, 'RIVALRY_EARNED_ON', False):
+                        _prior_entries_s1 = [
+                            e for e in (getattr(f1, 'fight_history', None) or [])
+                            if isinstance(e, dict) and e.get('opponent_id') == fighter2_id
+                        ]
+                        _r_mod_s1.earned_rivalry_decide(
+                            get_rivalry_system(), ctx,
+                            pair_fought_before=len(_prior_entries_s1) > 0,
+                            belt_changed=False,
+                            is_draw=True,
+                            decision_type='none',
+                            upset_bonus=0,
+                            prior_fights=len(_prior_entries_s1),
+                            prior_winner_a_count=0,
+                            prior_winner_b_count=0,
+                            path='pregen',
+                        )
+                    else:
+                        get_rivalry_system().process_fight(ctx)
+                    self.rivalry_seeded_count += 1
+                except Exception as _s3_riv_e:
+                    # Failures are counted and printed, never silent.
+                    self.rivalry_failed_count += 1
+                    import traceback as _tb_s3
+                    print(f"⚠️  [SIMYEAR-DRAW1] rivalry decider raised on draw "
+                          f"{fighter1_id}/{fighter2_id} week={current_week}: "
+                          f"{type(_s3_riv_e).__name__}: {_s3_riv_e}")
+                    _tb_s3.print_exc()
+            # fh entries — result='D', method='Draw', decision_type='none'.
+            _fh_f1 = {
+                'event_name': event_name, 'event_number': event_number,
+                'opponent_id': fighter2_id, 'opponent_name': f2.name,
+                'result': 'D', 'method': 'Draw',
+                'round': round_ended or 3,
+                'was_title_fight': is_title_fight,
+                'weight_class': weight_class,
+                'week': current_week,
+                'specialty_method': 'DRAW',
+                'opponent_rank_at_fight': _f2_rank_now,
+                'decision_type': 'none',
+            }
+            _fh_f2 = {
+                'event_name': event_name, 'event_number': event_number,
+                'opponent_id': fighter1_id, 'opponent_name': f1.name,
+                'result': 'D', 'method': 'Draw',
+                'round': round_ended or 3,
+                'was_title_fight': is_title_fight,
+                'weight_class': weight_class,
+                'week': current_week,
+                'specialty_method': 'DRAW',
+                'opponent_rank_at_fight': _f1_rank_now,
+                'decision_type': 'none',
+            }
+            f1.fight_history.append(_fh_f1)
+            f2.fight_history.append(_fh_f2)
+            # Record the SimulatedFight so the caller still has a record
+            # object (with no winner / loser name set; method 'DRAW').
+            fight = SimulatedFight(
+                winner_id=None,
+                loser_id=None,
+                winner_name='',
+                loser_name='',
+                method='DRAW',
+                round_ended=round_ended or 3,
+                was_title_fight=is_title_fight,
+                event_name=event_name,
+                event_number=event_number,
+                card_slot=card_slot,
+                weight_class=weight_class,
+                specialty_method='DRAW',
+                opponent_rank_at_fight=None,
+            )
+            self.fight_history.append(fight)
+            return fight
+
         winner = self.fighters[winner_id]
         loser = self.fighters[loser_id]
         
