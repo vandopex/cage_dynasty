@@ -1240,6 +1240,15 @@ COACH_VACANT_PLACEHOLDER = {
 # Change here to rename everywhere.
 PROMOTION_NAME = "Cage Dynasty"
 
+# DRAW-TITLE-DEFENSE-LIVE1 — default ON in production. Flip OFF (e.g. in a
+# probe) by setting `game_bridge.DRAW_TITLE_DEFENSE_LIVE_ON = False` before
+# the fight. When True, a drawn title fight on either live path increments
+# the sitting champion's successful_defenses by one through the same
+# _belt_history.record_title_defense call the win path uses.
+DRAW_TITLE_DEFENSE_LIVE_ON: bool = True
+# Runtime counter — incremented on each drawn title fight the helper handles.
+DRAW_TITLE_DEFENSE_LIVE_COUNTER = 0
+
 # ── Corner advice ────────────────────────────────────────────────
 # Ship K1: between-round coach advice for player fights. Reactive
 # to RoundStats; specialty + rating tier determine content depth.
@@ -14213,6 +14222,19 @@ class GameBridge:
                 }
                 event["fights"].append(result)
                 print(f"   [DRAW] {f1.name} vs {f2.name} — Draw (R{rnd})")
+                # DRAW-TITLE-DEFENSE-LIVE1 — a drawn title fight: sitting
+                # champion keeps the belt and gets a successful defense.
+                # Switch gate at the call site so the helper is not entered
+                # when OFF (so a probe counting helper invocations sees 0).
+                if DRAW_TITLE_DEFENSE_LIVE_ON and fight.get("is_title_fight"):
+                    self._record_title_draw(
+                        weight_class = fight["weight_class"],
+                        fighter1     = f1,
+                        fighter2     = f2,
+                        rnd          = rnd,
+                        event_name   = event_name,
+                        week         = week,
+                    )
                 # R2 draw hook (Path B / AI card) — call decider on draws too.
                 try:
                     import rivalry as _r_mod
@@ -16002,6 +16024,93 @@ class GameBridge:
                           f"active reign belongs to {_who}, not winner "
                           f"{winner.fighter_id}. Divergent state — "
                           f"reconciliation on load needed")
+
+    def _record_title_draw(
+        self,
+        weight_class: str,
+        fighter1,
+        fighter2,
+        rnd: int,
+        event_name: str,
+        week: int,
+    ) -> None:
+        """DRAW-TITLE-DEFENSE-LIVE1: a drawn title fight — the sitting
+        champion keeps the belt and gets a successful defense recorded.
+        Called from BOTH the AI CARD PATH draw block and the PLAYER PATH
+        draw branch. Guarded by DRAW_TITLE_DEFENSE_LIVE_ON module switch
+        (False → no-op, equal to HEAD behaviour).
+
+        Source of truth for who holds the belt: division.champion_id.
+        Identity guard mirrors _record_title_result's else-branch guard:
+        only tick the counter if _belt_history's active reign belongs to
+        this champion.
+
+        Three cases:
+          (a) sitting champion is one of the two fighters → defense +1,
+              belt holder + champion_name + is_champion flags unchanged,
+              one TITLE DEFENSE line printed with "via Draw R{rnd}".
+          (b) division has no champion (vacant title) → nothing changes,
+              one line printed saying the title stays vacant.
+          (c) champion exists but is neither fighter → warning, nothing
+              changes.
+
+        Note: the DRAW_TITLE_DEFENSE_LIVE_ON module switch is checked at
+        the call site (both the AI card path and the player path), so
+        this method is not entered when the switch is OFF.
+        """
+        global DRAW_TITLE_DEFENSE_LIVE_COUNTER
+        if not self._game_state:
+            return
+        division = self._game_state.divisions.get(weight_class)
+        if not division:
+            return
+
+        champ_id = division.champion_id
+        f1_id = getattr(fighter1, 'fighter_id', None)
+        f2_id = getattr(fighter2, 'fighter_id', None)
+
+        if champ_id is None:
+            # (b) vacant title — nothing changes
+            print(f"  🏆 [TITLE DRAW · VACANT] {weight_class} title stays "
+                  f"vacant after draw between {getattr(fighter1,'name','?')} "
+                  f"and {getattr(fighter2,'name','?')} at {event_name}")
+            DRAW_TITLE_DEFENSE_LIVE_COUNTER += 1
+            return
+
+        if champ_id not in (f1_id, f2_id):
+            # (c) champion is neither fighter — divergent state
+            _champ_rec = self._game_state.fighters.get(champ_id)
+            _champ_name = getattr(_champ_rec, 'name', '<unknown>') if _champ_rec else '<unknown>'
+            print(f"  ⚠️  [TITLE DRAW · ORPHAN] {weight_class} drawn title "
+                  f"fight {getattr(fighter1,'name','?')} vs "
+                  f"{getattr(fighter2,'name','?')} — reigning champion "
+                  f"{_champ_name} ({champ_id}) was not a participant; "
+                  f"skipping defense record. Investigate stale pointer.")
+            DRAW_TITLE_DEFENSE_LIVE_COUNTER += 1
+            return
+
+        # (a) sitting champion is one of the two fighters
+        champ_ftr = fighter1 if f1_id == champ_id else fighter2
+        chall_ftr = fighter2 if f1_id == champ_id else fighter1
+
+        # Identity guard — mirrors _record_title_result:15993-16013.
+        if self._belt_history is not None:
+            _reigns = self._belt_history.reigns.get(weight_class, [])
+            _active = _reigns[-1] if _reigns and _reigns[-1].is_active else None
+            if _active is not None and _active.champion_id == champ_ftr.fighter_id:
+                self._belt_history.record_title_defense(weight_class)
+                print(f"  🏆 [TITLE DEFENSE] {champ_ftr.name} retains "
+                      f"{weight_class} belt vs {chall_ftr.name} via Draw "
+                      f"R{rnd} at {event_name}")
+                # Belt holder, champion_name + is_champion flags unchanged.
+            else:
+                _who = _active.champion_id if _active is not None else '<none>'
+                print(f"  ⚠️  [BELT-STORE-UNIFY1] skipped defense mirror for "
+                      f"{champ_ftr.name} ({weight_class}) on DRAW: "
+                      f"_belt_history active reign belongs to {_who}, not "
+                      f"champion {champ_ftr.fighter_id}. Divergent state — "
+                      f"reconciliation on load needed")
+        DRAW_TITLE_DEFENSE_LIVE_COUNTER += 1
 
     def get_champions_history(self, weight_class: str) -> Dict[str, Any]:
         """Return belt lineage data for the champions page.
@@ -18773,18 +18882,34 @@ class GameBridge:
         # ── Record title fight into belt history ──────────────────────
         if is_title_fight and self._game_state:
             try:
-                winner_obj = self._game_state.get_fighter(winner_id)
-                loser_obj  = self._game_state.get_fighter(loser_id)
-                if winner_obj and loser_obj:
-                    self._record_title_result(
+                # DRAW-TITLE-DEFENSE-LIVE1 — on a drawn title fight the
+                # winner/loser locals are None, so the win-path call below
+                # is skipped by its `if winner_obj and loser_obj` guard.
+                # Call the draw helper instead so the sitting champion
+                # gets a successful defense recorded. Switch gate at the
+                # call site (helper is not entered when OFF).
+                if _is_draw and DRAW_TITLE_DEFENSE_LIVE_ON:
+                    self._record_title_draw(
                         weight_class = fight.get("weight_class", ""),
-                        winner       = winner_obj,
-                        loser        = loser_obj,
-                        method       = method,
+                        fighter1     = fighter1,
+                        fighter2     = fighter2,
                         rnd          = round_finished,
                         event_name   = fight.get("event_name", PROMOTION_NAME),
                         week         = self._game_state.week_number,
                     )
+                else:
+                    winner_obj = self._game_state.get_fighter(winner_id)
+                    loser_obj  = self._game_state.get_fighter(loser_id)
+                    if winner_obj and loser_obj:
+                        self._record_title_result(
+                            weight_class = fight.get("weight_class", ""),
+                            winner       = winner_obj,
+                            loser        = loser_obj,
+                            method       = method,
+                            rnd          = round_finished,
+                            event_name   = fight.get("event_name", PROMOTION_NAME),
+                            week         = self._game_state.week_number,
+                        )
             except Exception as _te:
                 print(f"  ⚠️ Title history recording failed: {_te}")
 
