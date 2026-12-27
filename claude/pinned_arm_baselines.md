@@ -4,6 +4,8 @@ Pin files live in `outputs/`, which git does not track; these hashes are the rec
 
 Save files carry timestamps and do not hash reproducibly.
 
+Note 2026-12-27: at `f95a9b5` (DRAW-TITLE-DEFENSE-LIVE1 committed, templates not yet committed) the five pins and both reference hashes equal the Current block below, with the module switch `DRAW_TITLE_DEFENSE_LIVE_ON` both False and True (seed 20261114, `PYTHONHASHSEED=0`; `outputs/draw_live_build/pins_a1_off/` and `pins_a2_on/`). Nothing was re-pinned; the Current block is unchanged.
+
 ## Current (d978211 onward; outputs/simyear_draw_s3/pins_rt_on_r1/)
 
 Re-pinned 2026-12-26 at commit `d978211` (SIMYEAR-DRAW1, starting-year draws recorded as draws; the commit's own message is "Backup pass: ignore outputs/, update cage_dynasty_web"). Seed 20261114. Two runs on the working tree that the commit captured produced byte-identical files (raw log read by the architect seat); cc reports two more identical runs on the clean tree at the commit. All five pins and both reference hashes changed: the fix alters records, rest and streaks inside the starting year, so the starting world differs. With `SIMYEAR_DRAW_RECORD_ON` forced False the same tree reproduced the `481d8a4` values below.

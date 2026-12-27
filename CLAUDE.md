@@ -114,6 +114,8 @@ active save — describe the mechanism, not the instance.
 
 <!-- ARCHIVE3 --> The live backlog is `claude/backlog.md` (disk canonical, edited in place). Read it before scoping any docket. Moved verbatim from here at f9b1b8a (md5 0062f1d92a7116dead4842959130cc88, 524 lines).
 
+Render runs `a765a57`; committed and not deployed: DRAW-TITLE-DEFENSE-LIVE1 (`f95a9b5`) and DRAW-PAGES1 (`a7e4b76`); next stage OPENING-MONTH1, then judges, LABELS2, world generation, living roster.
+
 # CAGE DYNASTY — Claude Code instructions
 
 ## Project overview
