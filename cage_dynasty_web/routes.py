@@ -972,6 +972,31 @@ def register_routes(app):
                     'is_title_fight': _nf.get('is_title_fight', False),
                     'card_slot':     _nf.get('card_slot', ''),
                 }
+            # OMB3 §4 3.3 — when `_scheduled_fights` has no entry for
+            # this fighter (typical for AI), fall back to the earliest
+            # entry on `_upcoming_cards` that contains him.
+            if next_fight is None:
+                _upc_cands = []
+                for _wk, _c in (bridge._upcoming_cards or {}).items():
+                    for _f in (_c.get('fights') or []):
+                        if (_f.get('fighter1_id') == fighter.fighter_id
+                                or _f.get('fighter2_id') == fighter.fighter_id):
+                            _upc_cands.append((_wk, _f))
+                if _upc_cands:
+                    _upc_cands.sort(key=lambda t: t[0])
+                    _wk_x, _nf = _upc_cands[0]
+                    _is_f1 = _nf.get('fighter1_id') == fighter.fighter_id
+                    next_fight = {
+                        'fight_id':      _nf.get('fight_id', ''),
+                        'opponent_id':   (_nf.get('fighter2_id') if _is_f1
+                                          else _nf.get('fighter1_id')),
+                        'opponent_name': (_nf.get('fighter2_name') if _is_f1
+                                          else _nf.get('fighter1_name')),
+                        'event_name':    _nf.get('event_name', ''),
+                        'week':          _wk_x,
+                        'is_title_fight': _nf.get('is_title_fight', False),
+                        'card_slot':     _nf.get('card_slot', ''),
+                    }
         except Exception:
             next_fight = None
 
