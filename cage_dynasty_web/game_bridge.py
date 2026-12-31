@@ -1727,6 +1727,48 @@ CARD_TARGET_FIGHTS = 12
 MIN_CARD_FIGHTS = 8
 
 # ============================================================================
+# OMB OPENING-MONTH1 scheduler switch. "G" is the built default and
+# replaces the opening build, the weekly top-up, the AI queue hand-off,
+# the champion scheduler and the last-week fill with the G booker.
+# "off" keeps today's pre-G code byte-identical (both pinned reference
+# hashes MATCH in the main tree with "off"). Player fights, challenges
+# and offers route through `assign_player_fight_to_card`'s G branch so
+# a player fight is an extra bout on its card (OMB 2.7).
+# ============================================================================
+OPENING_MONTH_MODE: str = "G"  # OMB 2.1 — built file defaults to G
+G_REST_FLOOR = 5
+G_CHAMP_TITLE_DUE_WEEKS = 22
+G_PLAYER_FREE_FLOOR = 5
+G_DIVCAP_WEEKLY = 2
+G_DIVCAP_BIG = 3
+
+# r9 G-mode counters. Per-instance would be cleaner, but module-level keeps
+# the counter observable from the arm runner with no plumbing.
+G_COUNTER: dict = {
+    "elig_refused_active_or_player_camp":  0,
+    "elig_refused_injured_unavailable":    0,
+    "elig_refused_on_another_card":        0,
+    "elig_refused_rest_floor":             0,
+    "elig_refused_champion_in_ranked":     0,
+    "elig_refused_reserve":                0,
+    "elig_refused_open_negotiation":       0,  # OMB3 T1
+    "title_slot_filled_due":               0,
+    "title_slot_filled_vacant":            0,
+    "title_slot_filled_mandatory":        0,
+    "title_slot_left_empty_no_due_champ":  0,
+    "ranked_slot_filled":                  0,
+    "ranked_slot_left_empty":              0,
+    "prelim_slot_filled":                  0,
+    "prelim_slot_left_empty":              0,
+    "div_cap_lifts":                       0,
+    "repair_fights":                       0,
+    "booked_means_booked_blocks":          0,
+    "title_claims_filed":                  0,
+    "title_claims_consumed":               0,
+    "title_claims_still_pending":          0,
+}
+
+# ============================================================================
 # MATCHMAKING-ENFORCE1 — score-driven opponent selection tunables
 # ============================================================================
 # Consumed by _build_card_for_week's "1 ranked left" branch. Every unranked
@@ -2421,6 +2463,7 @@ class GameBridge:
                         # champion cooldowns are NOT reconstructed from history (documented
                         # simplification, Van ruling 2026-09-09). Forward-only: new_game only.
                         PREGEN_LAST_WEEK = _initializer.history_weeks
+                        self._pregen_last_week = PREGEN_LAST_WEEK  # r10 1.1
                         _seeded, _smin, _smax = 0, None, None
                         for _fid, _ftr in self._game_state.fighters.items():
                             _hist = getattr(_ftr, 'fight_history', None) or []
@@ -2949,6 +2992,9 @@ class GameBridge:
         new event labels use this formula."""
         if week <= 0:
             return f"{PROMOTION_NAME} {self._dfc_event_offset}"
+        # r9 G mode: event every week, continuous numbering (Van 2026-12-28).
+        if OPENING_MONTH_MODE == "G":
+            return f"{PROMOTION_NAME} {week + self._dfc_event_offset}"
         event_num = (week - (week // 3)) + self._dfc_event_offset
         return f"{PROMOTION_NAME} {event_num}"
 
@@ -3038,6 +3084,19 @@ class GameBridge:
             "belt_history":             self._belt_history.to_dict() if self._belt_history else {},
             "coach_system":             self._serialize_coach_system(),
             "dfc_event_offset":         self._dfc_event_offset,
+            # r12 C13 — persist G axis anchor + pending claims (otherwise
+            # loaded game reads _pregen_last_week=0 and empty claims, which
+            # breaks the rest-floor axis and discards vacant claims).
+            "pregen_last_week":         getattr(self, '_pregen_last_week', None),
+            "g_title_claims":           getattr(self, '_g_title_claims', []),
+            # OMB 2.8 — mark new saves so the migration branch doesn't fire.
+            # OMB2 §4 — only mark when G produced the schedule.
+            # OMB3 T7 — only mark when `_schedule_version` is actually set on
+            # self (a failed migration leaves it unset; omit the key so the
+            # next G load retries).
+            **({"schedule_version": self._schedule_version}
+                if (OPENING_MONTH_MODE == "G" and hasattr(self, "_schedule_version"))
+                else {}),
             "champ_weeks_since_defense": self._champ_weeks_since_defense,
             "pending_injury_decisions": self._pending_injury_decisions,
             "pending_retirement_prompts":
@@ -3047,6 +3106,9 @@ class GameBridge:
             "kosub_backfill_done":
                 bool(getattr(self, '_kosub_backfill_done', False)),
             "pending_challenges":       self._pending_challenges,
+            # E3 (2026-12-31) — persist pending negotiations so the
+            # lapse clock survives save / load.
+            "pending_negotiations":     self._pending_negotiations,
             "amateur_graduates":        self._amateur_graduates,
             "champion_holds":           self._champion_holds,
             "fight_offers":             self._fight_offers,
@@ -3225,23 +3287,27 @@ class GameBridge:
         _SLOT_PRIORITY = {"main_event": 0, "co_main": 1, "main_card": 2,
                           "prelim": 3, "early_prelim": 4}
         _truncated_total = 0
-        for _wk, _card in self._upcoming_cards.items():
-            _fights = _card.get("fights", [])
-            if len(_fights) > CARD_TARGET_FIGHTS:
-                _sorted = sorted(_fights, key=lambda f: (
-                    0 if f.get("is_player_fight") else 1,  # player fights first (protected)
-                    _SLOT_PRIORITY.get(f.get("card_slot", "prelim"), 99),
-                    -float(f.get("matchup_score", 0) or 0),
-                ))
-                _kept = _sorted[:CARD_TARGET_FIGHTS]
-                _dropped = len(_fights) - len(_kept)
-                self._ledger.replace_card_fights(_card, _wk, _kept, "LOAD_TRIM")
-                _truncated_total += _dropped
-                print(f"  🔧 [CARD TRUNCATE] {PROMOTION_NAME} {_wk} had {len(_fights)} fights, "
-                      f"kept top {CARD_TARGET_FIGHTS} (player fights protected), dropped {_dropped}")
-        if _truncated_total > 0:
-            print(f"🔧 [SUB-SHIP A LOAD CLEANUP] Truncated {_truncated_total} fights total "
-                  f"from over-capacity cards (player fights protected).")
+        # OMB 2.5 — G does not run load-time trim to CARD_TARGET_FIGHTS;
+        # G builds its own cards, and old saves are handled by §2.8's
+        # schedule_version migration.
+        if OPENING_MONTH_MODE != "G":
+            for _wk, _card in self._upcoming_cards.items():
+                _fights = _card.get("fights", [])
+                if len(_fights) > CARD_TARGET_FIGHTS:
+                    _sorted = sorted(_fights, key=lambda f: (
+                        0 if f.get("is_player_fight") else 1,
+                        _SLOT_PRIORITY.get(f.get("card_slot", "prelim"), 99),
+                        -float(f.get("matchup_score", 0) or 0),
+                    ))
+                    _kept = _sorted[:CARD_TARGET_FIGHTS]
+                    _dropped = len(_fights) - len(_kept)
+                    self._ledger.replace_card_fights(_card, _wk, _kept, "LOAD_TRIM")
+                    _truncated_total += _dropped
+                    print(f"  🔧 [CARD TRUNCATE] {PROMOTION_NAME} {_wk} had {len(_fights)} fights, "
+                          f"kept top {CARD_TARGET_FIGHTS} (player fights protected), dropped {_dropped}")
+            if _truncated_total > 0:
+                print(f"🔧 [SUB-SHIP A LOAD CLEANUP] Truncated {_truncated_total} fights total "
+                      f"from over-capacity cards (player fights protected).")
         self._fighter_training_plans  = data.get("fighter_training_plans", {})
         self._fight_camps             = data.get("fight_camps", {})
         self._week_declines           = {k: int(v) for k, v in
@@ -3342,6 +3408,30 @@ class GameBridge:
         # legacy saves without the key default to 0 (no offset, original
         # labels preserved).
         self._dfc_event_offset = int(data.get("dfc_event_offset", 0) or 0)
+        # r12 C13 + r13 §2.3 — restore G axis anchor + pending claims. For a
+        # save without the pregen_last_week key, recompute from fight_history:
+        # the highest `week` among entries whose `event_number` is at or under
+        # `_dfc_event_offset`. Do NOT substitute _dfc_event_offset.
+        _pregen = data.get("pregen_last_week")
+        if _pregen is not None:
+            self._pregen_last_week = int(_pregen)
+        else:
+            _dfc = int(self._dfc_event_offset or 0)
+            _max_sim = 0
+            if self._game_state is not None:
+                for _fid, _f in self._game_state.fighters.items():
+                    _fh = getattr(_f, 'fight_history', None) or []
+                    for _e in _fh:
+                        if not isinstance(_e, dict): continue
+                        _en = _e.get('event_number'); _w = _e.get('week')
+                        if _en is None or _w is None: continue
+                        try:
+                            if int(_en) <= _dfc and int(_w) > _max_sim:
+                                _max_sim = int(_w)
+                        except Exception:
+                            pass
+            self._pregen_last_week = _max_sim
+        self._g_title_claims = list(data.get("g_title_claims", []))
         self._fight_offers            = data.get("fight_offers", [])
         self._pending_sponsor_offers  = data.get("pending_sponsor_offers", [])
         self._medical_staff           = data.get("medical_staff", [])
@@ -3392,8 +3482,9 @@ class GameBridge:
                 k: int(v) for k, v in data["aging_processed"].items()
             }
 
-        # Restore pending negotiations (empty on load — in-progress negs don't persist)
-        self._pending_negotiations = {}
+        # E3 (2026-12-31) — pending negotiations persist (was empty on
+        # load pre-E3) so the lapse clock survives save / load.
+        self._pending_negotiations = data.get("pending_negotiations", {})
         # Ship K5: pending challenges DO persist (multi-week resolution)
         self._pending_challenges = data.get("pending_challenges", {})
         # Ship A1: amateur graduates persist for the graduates tab
@@ -3567,6 +3658,64 @@ class GameBridge:
                         _camp_bf.tier_since_week = 0
         except Exception as _bfe:
             print(f"⚠️  tier_since_week backfill failed: {_bfe}")
+
+        # OMB 2.8 PROPOSED, built as default — schedule_version migration.
+        # On load in G mode, if the save has no schedule_version key:
+        # strip every non-player AI fight from _upcoming_cards, empty
+        # the AI queue, relabel cards wks current+1 .. current+8 with
+        # G's _dfc_label, build around any player fights. In-memory
+        # only; the file on disk is not rewritten.
+        if OPENING_MONTH_MODE == "G" and data.get("schedule_version") is None:
+            try:
+                cur = int(getattr(self._game_state, 'week_number', 0) or 0)
+                removed = 0
+                relabeled = 0
+                for _wk in list(self._upcoming_cards.keys()):
+                    if _wk <= cur: continue
+                    _c = self._upcoming_cards[_wk]
+                    before = len(_c.get("fights") or [])
+                    # OMB3 T8 — strip through the ledger so journal /
+                    # scheduled_fights state is consistent (nothing left
+                    # behind that another reader still sees as booked).
+                    _kept = []
+                    for f in (_c.get("fights") or []):
+                        if f.get("is_player_fight") or f.get("builder") == "player":
+                            # OMB4 F4 — a kept player fight must carry
+                            # `builder="player"` so G's arithmetic
+                            # (`_is_ai`, repair gap, titles_placed) counts
+                            # it as the extra bout it is, not an AI fight.
+                            f["builder"] = "player"
+                            _kept.append(f)
+                    self._ledger.replace_card_fights(
+                        _c, _wk, _kept, "MIGRATION_STRIP")
+                    removed += before - len(_kept)
+                # Empty the lead-time queue
+                self._ai_deferred_bookings = []
+                # Relabel + rebuild cards cur+1 .. cur+8
+                for _wk in range(cur + 1, cur + 9):
+                    _c = self._upcoming_cards.get(_wk)
+                    if _c is None:
+                        _c = self._create_empty_card_dict(_wk)
+                        self._ledger.set_card(_wk, _c, fight_reason="MIGRATION_INIT")
+                    _c["event_name"] = self._dfc_label(_wk)
+                    _c["g_built"] = True
+                    relabeled += 1
+                    # Rebuild around player fights
+                    self._g_build_card(_wk)
+                self._schedule_version = 2
+                print(f"✅ [OMB 2.8] schedule migration: removed {removed} AI "
+                      f"fights, relabeled {relabeled} cards; schedule_version=2")
+            except Exception as _me:
+                print(f"⚠️  [OMB 2.8] schedule migration failed: "
+                      f"{type(_me).__name__}: {_me}")
+        else:
+            # OMB3 T7 — if the save carries a key, trust it; otherwise
+            # leave `_schedule_version` unset (migration did not run,
+            # the save pre-dates G). The next save will respect the T7
+            # rule above (omit on unset).
+            _sv = data.get("schedule_version")
+            if _sv is not None:
+                self._schedule_version = int(_sv)
 
         return {"success": True, "meta": meta}
 
@@ -3840,7 +3989,8 @@ class GameBridge:
             # Cards still popped on skip weeks to prevent queue bloat.
             current_week = self._game_state.week_number
             ai_event = None
-            _is_off_week = (current_week % 3 == 0)
+            # r9 G mode: event every week (Van 2026-12-28 17:28). No off weeks.
+            _is_off_week = (current_week % 3 == 0) and (OPENING_MONTH_MODE != "G")
             card = self._ledger.take_card(current_week, "OFF_WEEK_DISCARD" if _is_off_week else "HELD")
             if _is_off_week and card:
                 # PATH-B-BOOKING1 (2026-07-12): off week means NO fights.
@@ -3974,6 +4124,8 @@ class GameBridge:
 
             # Ship K5: resolve pending player challenges (1-2 week delay)
             self._process_pending_challenges(current_week)
+            # E3 (2026-12-31) — G-mode lapse of unanswered negotiations
+            self._lapse_stale_negotiations(current_week)
 
             # Ship L1: AI camp roster management — cuts, demands, FA sweep
             self._process_ai_camp_roster(current_week)
@@ -6303,9 +6455,22 @@ class GameBridge:
         # Generate offers if we don't have any
         if not self._fight_offers:
             self._generate_fight_offers()
-        
+
+        offers = self._fight_offers
+        # r9 G mode: booked-means-booked. Drop offers whose opponent is
+        # already on an announced upcoming card.
+        if OPENING_MONTH_MODE == "G":
+            booked_ids = set()
+            for wk, c in self._upcoming_cards.items():
+                for f in (c.get("fights") or []):
+                    booked_ids.add(f.get("fighter1_id", ""))
+                    booked_ids.add(f.get("fighter2_id", ""))
+            offers = [o for o in offers
+                       if o.get("opponent_id") not in booked_ids
+                       and o.get("fighter_id") not in booked_ids]
+
         # Convert to WebFightOffer format
-        return [self._dict_to_web_offer(o) for o in self._fight_offers]
+        return [self._dict_to_web_offer(o) for o in offers]
     
     def _generate_fight_offers(self) -> None:
         """
@@ -6668,6 +6833,22 @@ class GameBridge:
             return {"success": False,
                     "error": f"{_pname} is already scheduled to fight"}
 
+        # OMB3 T2 + OMB4 F3 — stale offer gate. G only (off keeps today's
+        # code; the pin harness never accepts an offer, so pins can't
+        # observe this gate changing off). If the opponent has been
+        # placed on an upcoming card between offer generation and accept,
+        # refuse the accept.
+        if OPENING_MONTH_MODE == "G":
+            _oid = offer.get("opponent_id", "")
+            _oname = offer.get("opponent_name", "Opponent")
+            for _wk, _c in self._upcoming_cards.items():
+                for _f in (_c.get("fights") or []):
+                    if _f.get("fighter1_id") == _oid or _f.get("fighter2_id") == _oid:
+                        return {"success": False,
+                                "error": (f"{_oname} is already booked for "
+                                          f"{_c.get('event_name','?')} (wk {_wk}). "
+                                          f"Not available.")}
+
         # Injury validation — block only if fighter won't be cleared
         # by fight week. Allows booking future fights during recovery.
         if INJURY_AVAILABLE and self._injury_system:
@@ -6745,10 +6926,18 @@ class GameBridge:
             "fighter_id": offer.get("fighter_id", ""),
         })
         
+        # E1 (2026-12-31) — message names the event and week the fight
+        # actually landed on (big-card routing can push a title fight
+        # past the negotiated week).
         return {
-            "success": True,
-            "message": f"Fight scheduled: {offer['fighter_name']} vs {offer['opponent_name']}",
-            "fight_id": fight["fight_id"],
+            "success":    True,
+            "message":    (f"Fight scheduled: {offer['fighter_name']} vs "
+                           f"{offer['opponent_name']} at "
+                           f"{fight.get('event_name','?')} "
+                           f"(week {fight.get('week', '?')})"),
+            "fight_id":   fight["fight_id"],
+            "event_name": fight.get("event_name", ""),
+            "week":       fight.get("week", 0),
         }
     
     def decline_fight_offer(self, offer_id: str) -> Dict[str, Any]:
@@ -6926,6 +7115,31 @@ class GameBridge:
         else:
             f1 = preview["top1"]
             f2 = preview["top2"]
+
+        # r9 G mode: file a CLAIM (division, the two men, the reason) that
+        # the next big card to be built consumes. No queue walk, no notice.
+        if OPENING_MONTH_MODE == "G":
+            global G_COUNTER
+            if not hasattr(self, '_g_title_claims'):
+                self._g_title_claims = []
+            self._g_title_claims.append({
+                "wc":             wc,
+                "champ_id":       (fixed_fighter.fighter_id
+                                    if fixed_fighter else f1.fighter_id),
+                "challenger_id":  f2.fighter_id,
+                "kind":           "mandatory-return" if _is_mandatory else "vacant",
+            })
+            G_COUNTER["title_claims_filed"] += 1
+            print(f"  📋 [G-CLAIM-{'MANDATORY' if _is_mandatory else 'VACANT'}] "
+                  f"{wc}: {f1.name} vs {f2.name} — queued for next big card")
+            return {
+                "f1_name":      f1.name,
+                "f2_name":      f2.name,
+                "target_event": "(G-CLAIM)",
+                "target_week":  -1,
+                "fight_id":     f"g_claim_{wc}_{f1.fighter_id}_{f2.fighter_id}",
+                "routed":       "G_CLAIM",
+            }
 
         current = self._game_state.week_number
 
@@ -12901,6 +13115,20 @@ class GameBridge:
                 name = getattr(ai_fighter, 'name', target_fighter_id)
                 return {"success": False, "error": f"{name} is already booked for another fight"}
 
+        # r9 G mode: booked-means-booked across _upcoming_cards too.
+        if OPENING_MONTH_MODE == "G":
+            for wk, c in self._upcoming_cards.items():
+                for cf in (c.get("fights") or []):
+                    if cf.get("fighter1_id") == target_fighter_id or \
+                       cf.get("fighter2_id") == target_fighter_id:
+                        name = getattr(ai_fighter, 'name', target_fighter_id)
+                        global G_COUNTER
+                        G_COUNTER["booked_means_booked_blocks"] += 1
+                        return {"success": False,
+                                "error": (f"{name} is already booked for "
+                                          f"{c.get('event_name','?')} (wk {wk}). "
+                                          f"Not available.")}
+
         # Block if either fighter won't be healed by earliest scheduling week.
         # Mirrors accept_offer's return_week check (line 4580) — over-blocking
         # the binary "is currently injured" gate denied valid future bookings.
@@ -13073,6 +13301,12 @@ class GameBridge:
             "decision": action,
             "purse":    counter_purse or neg["current_purse"],
         })
+        # E3 (2026-12-31) — bump lapse clock on every state change so
+        # _lapse_stale_negotiations (G mode) counts weeks of inactivity
+        # from the last side action, AI or player.
+        if self._game_state:
+            neg["last_change_week"] = int(
+                getattr(self._game_state, 'week_number', 0) or 0)
 
         if action == "ACCEPT":
             neg["status"] = "COMPLETED"
@@ -13083,7 +13317,16 @@ class GameBridge:
             self._withdraw_other_pending_for_player(
                 neg.get("player_fighter_id", ""), keep_neg_id=neg_id,
             )
-            return {"success": True, "outcome": "ACCEPTED", "fight_id": fight["fight_id"]}
+            # E1 (2026-12-31) — report the event/week actually landed on,
+            # which may differ from `neg.weeks_out` for a title fight
+            # that was routed to the next qualifying big card.
+            return {
+                "success":    True,
+                "outcome":    "ACCEPTED",
+                "fight_id":   fight["fight_id"],
+                "event_name": fight.get("event_name", ""),
+                "week":       fight.get("week", 0),
+            }
 
         if action == "WALK":
             neg["status"] = "BROKEN_DOWN"
@@ -14220,6 +14463,12 @@ class GameBridge:
                     "fighter1_sub_att":       _f1_sub_att,
                     "fighter2_sub_att":       _f2_sub_att,
                 }
+                # r9: propagate G-mode stamps so held rows carry them.
+                for _k in ("tier", "builder", "week_booked", "title_path",
+                            "f1_is_champion_at_booking", "f2_is_champion_at_booking",
+                            "f1_rank_at_booking", "f2_rank_at_booking"):
+                    if _k in fight:
+                        result[_k] = fight[_k]
                 event["fights"].append(result)
                 print(f"   [DRAW] {f1.name} vs {f2.name} — Draw (R{rnd})")
                 # DRAW-TITLE-DEFENSE-LIVE1 — a drawn title fight: sitting
@@ -14454,6 +14703,12 @@ class GameBridge:
                 "fighter1_sub_att":       _f1_sub_att,
                 "fighter2_sub_att":       _f2_sub_att,
             }
+            # r9: propagate G-mode stamps.
+            for _k in ("tier", "builder", "week_booked", "title_path",
+                        "f1_is_champion_at_booking", "f2_is_champion_at_booking",
+                        "f1_rank_at_booking", "f2_rank_at_booking"):
+                if _k in fight:
+                    result[_k] = fight[_k]
             event["fights"].append(result)
             # event["main_event"] is set only when the actual main_event-
             # slotted fight resolves — never provisionally. Slot was
@@ -17118,6 +17373,783 @@ class GameBridge:
             "rivalry_heat":   _heat,
         }
 
+    # ── r9 G booker ─────────────────────────────────────────────────────
+    # One booker. One switch value ("G"). Rules as small methods so each can
+    # be tested alone. No queue, no re-fileing. Replaces the opening build,
+    # the weekly top-up, the queue hand-off (AI), the champion scheduler
+    # and the last-week fill. Player paths unchanged.
+
+    def _g_week_target(self, week: int) -> int:
+        return 12 if (week % 4 == 0) else 8
+
+    def _g_tier_quota(self, week: int) -> tuple:
+        # (ranked_slots, prelim_slots) per the schedule
+        return (5, 7) if (week % 4 == 0) else (3, 5)
+
+    def _g_div_cap(self, week: int) -> int:
+        return G_DIVCAP_BIG if (week % 4 == 0) else G_DIVCAP_WEEKLY
+
+    def _g_weeks_since_last_fight(self, fid: str) -> int:
+        """Weeks since this fighter's last HELD fight on the live axis.
+        Sim-year entries (event_number <= self._dfc_event_offset) convert
+        via self._pregen_last_week; live entries are already on the live
+        axis (r7 1.1 fix). 999 if no history."""
+        if not self._game_state:
+            return 999
+        ftr = self._game_state.fighters.get(fid)
+        if not ftr:
+            return 999
+        fh = getattr(ftr, 'fight_history', None) or []
+        pregen = int(getattr(self, '_pregen_last_week', 0) or 0)
+        dfc_offset = int(getattr(self, '_dfc_event_offset', 0) or 0)
+        last_live = None
+        for e in fh:
+            if not isinstance(e, dict): continue
+            w = e.get('week')
+            if w is None: continue
+            try: w = int(w)
+            except Exception: continue
+            en = e.get('event_number')
+            try: en = int(en) if en is not None else None
+            except Exception: en = None
+            if en is not None and dfc_offset > 0 and en > dfc_offset:
+                live_w = w
+            elif pregen > 0 and w <= pregen:
+                live_w = w - pregen
+            else:
+                live_w = w
+            if last_live is None or live_w > last_live:
+                last_live = live_w
+        if last_live is None:
+            return 999
+        cur = int(getattr(self._game_state, 'week_number', 0) or 0)
+        return max(0, cur - last_live)
+
+    def _g_weeks_since_last_title_fight(self, fid: str) -> int:
+        if not self._game_state:
+            return 999
+        ftr = self._game_state.fighters.get(fid)
+        if not ftr:
+            return 999
+        fh = getattr(ftr, 'fight_history', None) or []
+        pregen = int(getattr(self, '_pregen_last_week', 0) or 0)
+        dfc_offset = int(getattr(self, '_dfc_event_offset', 0) or 0)
+        last_live = None
+        for e in fh:
+            if not isinstance(e, dict): continue
+            if not e.get('was_title_fight'): continue
+            w = e.get('week')
+            if w is None: continue
+            try: w = int(w)
+            except Exception: continue
+            en = e.get('event_number')
+            try: en = int(en) if en is not None else None
+            except Exception: en = None
+            if en is not None and dfc_offset > 0 and en > dfc_offset:
+                live_w = w
+            elif pregen > 0 and w <= pregen:
+                live_w = w - pregen
+            else:
+                live_w = w
+            if last_live is None or live_w > last_live:
+                last_live = live_w
+        if last_live is None:
+            return 999
+        cur = int(getattr(self._game_state, 'week_number', 0) or 0)
+        return max(0, cur - last_live)
+
+    def _g_pair_reserve_ok(self, fa, fb) -> bool:
+        """r10 1.3 — reserve check on the PAIR at pair-selection time, both
+        men excluded together. Returns True iff `_g_player_free_count` with
+        both fighter_ids excluded is >= G_PLAYER_FREE_FLOOR. Used by every
+        non-title booking site before placing. The challenge path's refuse
+        rule lives in `challenge_fighter`; this function re-implements its
+        divisional-pool predicate via `_g_player_free_count`."""
+        if not fa or not fb:
+            return True
+        ids = frozenset({fa.fighter_id, fb.fighter_id})
+        after = self._g_player_free_count(exclude_ids=ids)
+        return after >= G_PLAYER_FREE_FLOOR
+
+    def _g_is_current_champion(self, fid: str) -> bool:
+        if not self._game_state:
+            return False
+        for _wc, _div in self._game_state.divisions.items():
+            if _div.champion_id == fid:
+                return True
+        return False
+
+    def _g_fighters_on_upcoming(self) -> set:
+        s = set()
+        for _wk, _c in self._upcoming_cards.items():
+            for f in (_c.get("fights") or []):
+                s.add(f.get("fighter1_id", ""))
+                s.add(f.get("fighter2_id", ""))
+        return s
+
+    def _g_player_free_count(self, exclude_ids: frozenset = frozenset()) -> int:
+        """Minimum "free opponent" count across player's fighters.
+        Replicates `challenge_fighter`'s reads (scheduled_fights + upcoming
+        + injury + open neg). Sentinel: 999 if no player fighters."""
+        if not self._game_state:
+            return 999
+        try:
+            player_fids = {pf.fighter_id for pf in self.get_player_fighters()}
+        except Exception:
+            return 999
+        if not player_fids:
+            return 999
+        booked_ids = self._g_fighters_on_upcoming()
+        for q in self._ai_deferred_bookings:
+            booked_ids.add(q.get("fighter1_id", ""))
+            booked_ids.add(q.get("fighter2_id", ""))
+        _open_neg = set()
+        _resolved = ("COMPLETED", "BROKEN_DOWN", "AI_DECLINED")
+        for n in self._pending_negotiations.values():
+            if n.get("status") not in _resolved:
+                _open_neg.add(n.get("ai_fighter_id"))
+        mins = []
+        for pf in player_fids:
+            ftr = self._game_state.get_fighter(pf)
+            if not ftr:
+                continue
+            wc = ftr.weight_class
+            free = 0
+            for other in self._game_state.fighters.values():
+                if other.weight_class != wc or not other.is_active: continue
+                if other.fighter_id == pf: continue
+                if other.fighter_id in exclude_ids: continue
+                if other.fighter_id in booked_ids: continue
+                if other.fighter_id in _open_neg: continue
+                if INJURY_AVAILABLE and self._injury_system \
+                   and not self._injury_system.is_cleared_to_fight(other.fighter_id):
+                    continue
+                free += 1
+            mins.append(free)
+        return min(mins) if mins else 999
+
+    def _g_eligible(self, fighter, week: int, slot_kind: str,
+                     booked_ids: set = None) -> tuple:
+        """(bool, reason). The six gates in order:
+        1 active + not player camp; 2 injury-cleared + is_available;
+        3 not on any upcoming card; 4 wsl >= G_REST_FLOOR;
+        5 if slot_kind != 'title', not a current champion;
+        6 reserve: booking him leaves every player fighter >= 5 free
+          opponents in his division (non-title only).
+        Every refuse is counted by reason."""
+        global G_COUNTER
+        fid = fighter.fighter_id
+        if not fighter.is_active:
+            G_COUNTER["elig_refused_active_or_player_camp"] += 1
+            return (False, "inactive")
+        if self._game_state and fighter.camp_id == self._game_state.player_camp_id:
+            G_COUNTER["elig_refused_active_or_player_camp"] += 1
+            return (False, "player_camp")
+        if INJURY_AVAILABLE and self._injury_system \
+           and not self._injury_system.is_cleared_to_fight(fid):
+            G_COUNTER["elig_refused_injured_unavailable"] += 1
+            return (False, "injured")
+        if not self._is_available(fid, week):
+            G_COUNTER["elig_refused_injured_unavailable"] += 1
+            return (False, "unavailable")
+        if booked_ids is None:
+            booked_ids = self._g_fighters_on_upcoming()
+        if fid in booked_ids:
+            G_COUNTER["elig_refused_on_another_card"] += 1
+            return (False, "already_booked")
+        # OMB3 T1 + OMB4 F2 — open challenge/negotiation gate.
+        # From the moment the player sends a challenge until it dies
+        # (`_process_pending_challenges` accepts, declines, or times
+        # the challenge out; or respond_to_negotiation COMPLETES /
+        # BROKEN_DOWN / AI_DECLINED), G must not book the target.
+        _NEG_RESOLVED = ("COMPLETED", "BROKEN_DOWN", "AI_DECLINED")
+        _CHAL_LIVE = ("PENDING", "AI_ACCEPTED", "AI_COUNTERED",
+                      "PLAYER_COUNTERED")
+        # pending_challenges: target_fighter_id == fid and status still live
+        for _cl in (self._pending_challenges or {}).values():
+            if isinstance(_cl, dict) \
+               and _cl.get("target_fighter_id") == fid \
+               and _cl.get("status") in _CHAL_LIVE:
+                G_COUNTER["elig_refused_open_negotiation"] = \
+                    G_COUNTER.get("elig_refused_open_negotiation", 0) + 1
+                return (False, "open_challenge")
+        for _n in (self._pending_negotiations or {}).values():
+            if _n.get("ai_fighter_id") == fid \
+               and _n.get("status") not in _NEG_RESOLVED:
+                G_COUNTER["elig_refused_open_negotiation"] = \
+                    G_COUNTER.get("elig_refused_open_negotiation", 0) + 1
+                return (False, "open_negotiation")
+        wsl = self._g_weeks_since_last_fight(fid)
+        # gap at HELD week = wsl + (week - current_live_week)
+        cur = int(getattr(self._game_state, 'week_number', 0) or 0)
+        gap_at_held = wsl + max(0, week - cur)
+        if gap_at_held < G_REST_FLOOR:
+            G_COUNTER["elig_refused_rest_floor"] += 1
+            return (False, "rest_floor")
+        if slot_kind != "title" and self._g_is_current_champion(fid):
+            G_COUNTER["elig_refused_champion_in_ranked"] += 1
+            return (False, "champion_non_title")
+        if slot_kind != "title":
+            # Reserve: booking him + (if we knew the opponent) must leave
+            # every player fighter with >= 5 free opponents. At the eligibility
+            # layer we conservatively exclude just this fighter.
+            after = self._g_player_free_count(exclude_ids=frozenset({fid}))
+            if after < G_PLAYER_FREE_FLOOR:
+                G_COUNTER["elig_refused_reserve"] += 1
+                return (False, "reserve")
+        return (True, "ok")
+
+    def _g_place_fight(self, card, fight: dict, target_week: int,
+                        reason: str, builder: str, title_path: str = "") -> bool:
+        """Place a fight on `card` and `_scheduled_fights` via the ledger.
+        Stamps tier / builder / week_booked / title_path /
+        {f1,f2}_is_champion_at_booking on the dict first. No queue, no refile."""
+        gs = self._game_state
+        # Stamp
+        f1_id = fight.get("fighter1_id", "")
+        f2_id = fight.get("fighter2_id", "")
+        f1 = gs.get_fighter(f1_id) if gs else None
+        f2 = gs.get_fighter(f2_id) if gs else None
+        div1 = gs.divisions.get(f1.weight_class) if (f1 and gs) else None
+        # tier = ranked if (title OR both ranked at booking); else prelim
+        _r1 = (div1.rankings.index(f1_id) + 1
+               if div1 and f1_id in div1.rankings else None) if f1 else None
+        _r2 = (div1.rankings.index(f2_id) + 1
+               if div1 and f2_id in div1.rankings else None) if f2 else None
+        if fight.get("is_title_fight") or (_r1 is not None and _r2 is not None):
+            fight["tier"] = "ranked"
+        else:
+            fight["tier"] = "prelim"
+        # r11 2.1 — stamp ranks at booking time from the same div.rankings read.
+        fight["f1_rank_at_booking"] = _r1
+        fight["f2_rank_at_booking"] = _r2
+        fight["builder"] = builder
+        fight["week_booked"] = int(getattr(gs, 'week_number', 0) or 0)
+        if title_path:
+            fight["title_path"] = title_path
+        fight["f1_is_champion_at_booking"] = bool(
+            div1 and div1.champion_id == f1_id) if (f1 and div1) else False
+        fight["f2_is_champion_at_booking"] = bool(
+            div1 and div1.champion_id == f2_id) if (f2 and div1) else False
+        self._ledger.place_on_card(card, fight, target_week, reason)
+        return True
+
+    def _g_build_card(self, week: int) -> None:
+        """Build the card for `week` whole, slot by slot: titles → ranked
+        → prelim. A slot that cannot be filled from its own tier is left
+        for the repair pass.
+
+        Title claims (from `_book_title_fight` in G mode) are consumed
+        first on big cards. Due champions follow. The architect-proposed
+        spread rule applies."""
+        global G_COUNTER
+        gs = self._game_state
+        if not gs:
+            return
+        # OMB3 T3 — mark card as G-built so pipeline_step doesn't rebuild.
+        # Set before the slot passes so a crash mid-build still marks it
+        # (next step will see g_built and skip, which is correct — repair
+        # pass will complete it if under target). Set True at end instead
+        # to re-build on retry on crash. Choose "end" per prompt intent.
+        card = self._upcoming_cards.get(week)
+        if card is None:
+            card = self._create_empty_card_dict(week)
+            self._ledger.set_card(week, card, fight_reason="OPENING_CARD")
+        # OMB 2.5 — G ignores `locked`. The off-mode flag has no meaning
+        # for a G build.
+        want_total = self._g_week_target(week)
+        rN, pN = self._g_tier_quota(week)
+        div_cap = self._g_div_cap(week)
+        is_big = (week % 4 == 0)
+        event_name = card.get("event_name") or self._dfc_label(week)
+        wcs = list(gs.WEIGHT_CLASSES)
+        # OMB 2.6 — G arithmetic counts AI fights only (skip builder=="player").
+        # A player fight is an extra bout; it doesn't occupy a G slot.
+        def _is_ai(f):
+            return f.get("builder") != "player"
+        def _div_count(wc):
+            return sum(1 for f in (card.get("fights") or [])
+                       if _is_ai(f) and f.get("weight_class") == wc)
+
+        # ── Title pass (big cards only) ──────────────────────────────
+        # OMB3 T4 — count ALL title fights (AI + player). A player title
+        # fight already on the card uses one of the two slots.
+        titles_placed = sum(1 for f in (card.get("fights") or [])
+                            if f.get("is_title_fight"))
+        if is_big:
+            # 1. Consume CLAIMS first (vacant / mandatory-return).
+            claims = getattr(self, '_g_title_claims', None) or []
+            consumed = []
+            for cl in list(claims):
+                if titles_placed >= 2: break
+                wc = cl.get("wc"); kind = cl.get("kind")
+                champ_fid = cl.get("champ_id"); challenger_fid = cl.get("challenger_id")
+                champ = gs.get_fighter(champ_fid) if champ_fid else None
+                challenger = gs.get_fighter(challenger_fid) if challenger_fid else None
+                if not (champ and challenger):
+                    consumed.append(cl); continue
+                # Hard eligibility (NOT rest floor for mandatory/vacant per 2.4)
+                booked_ids = self._g_fighters_on_upcoming()
+                if champ_fid in booked_ids or challenger_fid in booked_ids:
+                    continue
+                if _div_count(wc) >= div_cap:
+                    continue
+                fdict = self._make_scheduled_fight(
+                    champ, challenger, wc, event_name, week, "main_event", is_title=True)
+                if not fdict:
+                    consumed.append(cl); continue
+                self._g_place_fight(card, fdict, week, reason="G_TITLE_CLAIM",
+                                     builder="weekly-build", title_path=kind)
+                G_COUNTER["title_claims_consumed"] += 1
+                G_COUNTER["title_slot_filled_vacant" if kind == "vacant"
+                           else "title_slot_filled_mandatory"] += 1
+                titles_placed += 1
+                consumed.append(cl)
+            for cl in consumed:
+                try: claims.remove(cl)
+                except ValueError: pass
+            self._g_title_claims = claims
+            G_COUNTER["title_claims_still_pending"] = len(claims)
+
+            # 2. Spread rule: a big card gets a 2nd title only if every
+            # OTHER big card already in window has >= 1 title.
+            def _can_take_second_title():
+                cur = int(getattr(gs, 'week_number', 0) or 0)
+                for w2 in range(cur + 1, cur + PIPELINE_WINDOW_WEEKS + 1):
+                    if w2 == week: continue
+                    if (w2 % 4) != 0: continue
+                    c2 = self._upcoming_cards.get(w2, {}) or {}
+                    t2 = sum(1 for f in (c2.get("fights") or [])
+                              if f.get("is_title_fight"))
+                    if t2 < 1:
+                        return False
+                return True
+
+            # r12 §5 + r13 §3.2 — championless-no-claim: synthesize vacant
+            # claim for every div with no champion AND no existing claim
+            # AND no vacant title fight already on any upcoming card.
+            # Must land as a CLAIM before the due pass so it takes a title
+            # slot ahead of any due champion (r9 §2.4).
+            _existing_claim_wcs = {c.get("wc") for c in (self._g_title_claims or [])}
+            _vacant_on_upcoming_wcs = set()
+            for _wk_u, _c_u in self._upcoming_cards.items():
+                for _f_u in (_c_u.get("fights") or []):
+                    if _f_u.get("is_title_fight") and _f_u.get("title_path") == "vacant":
+                        _vacant_on_upcoming_wcs.add(_f_u.get("weight_class"))
+            for _wc_v in wcs:
+                _div_v = gs.divisions.get(_wc_v)
+                if not _div_v or _div_v.champion_id: continue
+                if _wc_v in _existing_claim_wcs: continue
+                if _wc_v in _vacant_on_upcoming_wcs: continue
+                # Top two eligible contenders in rankings
+                _top = []
+                for _cid in _div_v.rankings[:10]:
+                    _cand = gs.get_fighter(_cid)
+                    if not _cand: continue
+                    _elig_v, _r_v = self._g_eligible(_cand, week, "title")
+                    if _elig_v: _top.append(_cand)
+                    if len(_top) == 2: break
+                if len(_top) < 2: continue
+                self._g_title_claims.append({
+                    "wc": _wc_v, "champ_id": _top[0].fighter_id,
+                    "challenger_id": _top[1].fighter_id,
+                    "kind": "vacant",
+                })
+                G_COUNTER["title_claims_filed"] += 1
+            # Re-run the claims pass for freshly-synthesized claims.
+            claims = getattr(self, "_g_title_claims", []) or []
+            consumed = []
+            for cl in list(claims):
+                if titles_placed >= 2: break
+                if cl in consumed: continue
+                wc = cl.get("wc"); kind = cl.get("kind")
+                if kind != "vacant": continue
+                champ_fid = cl.get("champ_id")
+                challenger_fid = cl.get("challenger_id")
+                champ = gs.get_fighter(champ_fid) if champ_fid else None
+                challenger = gs.get_fighter(challenger_fid) if challenger_fid else None
+                if not (champ and challenger):
+                    consumed.append(cl); continue
+                booked_ids = self._g_fighters_on_upcoming()
+                if champ_fid in booked_ids or challenger_fid in booked_ids:
+                    continue
+                if _div_count(wc) >= div_cap: continue
+                fdict = self._make_scheduled_fight(
+                    champ, challenger, wc, event_name, week,
+                    "main_event", is_title=True)
+                if not fdict:
+                    consumed.append(cl); continue
+                self._g_place_fight(card, fdict, week, reason="G_TITLE_CLAIM_V5",
+                                     builder="weekly-build", title_path="vacant")
+                G_COUNTER["title_claims_consumed"] += 1
+                G_COUNTER["title_slot_filled_vacant"] += 1
+                titles_placed += 1
+                consumed.append(cl)
+            for cl in consumed:
+                try: claims.remove(cl)
+                except ValueError: pass
+            self._g_title_claims = claims
+            G_COUNTER["title_claims_still_pending"] = len(claims)
+
+            # 3. Due champions, longest-wait first.
+            due = []
+            for wc in wcs:
+                div = gs.divisions.get(wc)
+                if not div or not div.champion_id: continue
+                if any(f.get("is_title_fight") and f.get("weight_class") == wc
+                        for f in (card.get("fights") or [])):
+                    continue
+                champ = gs.get_fighter(div.champion_id)
+                if not champ: continue
+                wait = self._g_weeks_since_last_title_fight(champ.fighter_id)
+                # at HELD week
+                cur = int(getattr(gs, 'week_number', 0) or 0)
+                wait_at_held = wait + max(0, week - cur)
+                if wait_at_held < G_CHAMP_TITLE_DUE_WEEKS:
+                    continue
+                due.append((wait_at_held, champ, wc))
+            due.sort(key=lambda t: (-t[0], t[2]))
+            for wait_at_held, champ, wc in due:
+                if titles_placed >= 2: break
+                if titles_placed >= 1 and not _can_take_second_title():
+                    break
+                div = gs.divisions.get(wc)
+                if _div_count(wc) >= div_cap: continue
+                # Champion must pass eligibility for the title slot
+                elig, reason = self._g_eligible(champ, week, "title")
+                if not elig: continue
+                # Highest-ranked eligible contender in top 10
+                contender = None
+                for cid in div.rankings[:10]:
+                    cand = gs.get_fighter(cid)
+                    if not cand or cand.fighter_id == champ.fighter_id:
+                        continue
+                    e2, r2 = self._g_eligible(cand, week, "title")
+                    if e2:
+                        contender = cand
+                        break
+                if not contender: continue
+                fdict = self._make_scheduled_fight(
+                    champ, contender, wc, event_name, week, "main_event",
+                    is_title=True)
+                if not fdict: continue
+                self._g_place_fight(card, fdict, week, reason="G_TITLE_DUE",
+                                     builder="weekly-build", title_path="due")
+                G_COUNTER["title_slot_filled_due"] += 1
+                titles_placed += 1
+
+            # 4. Count empty title slots left on this card.
+            if is_big and titles_placed < 2:
+                G_COUNTER["title_slot_left_empty_no_due_champ"] += (2 - titles_placed)
+
+        # ── Ranked pass ────────────────────────────────────────────
+        # Repeatedly: longest-waiting eligible RANKED fighter in any
+        # division whose div_cap has room; opponent = nearest-ranked
+        # eligible ranked in same division not fought in last 16w and
+        # where _would_decline_fight passes. Ties by _matchup_score.
+        used_in_card = set(
+            fid for f in (card.get("fights") or [])
+            for fid in (f.get("fighter1_id"), f.get("fighter2_id"))
+        )
+        def _ranked_count():
+            return sum(1 for f in (card.get("fights") or [])
+                        if _is_ai(f) and f.get("tier") == "ranked")
+        while _ranked_count() < rN:
+            # Collect ALL eligible ranked fighters (not already paired)
+            booked_ids = self._g_fighters_on_upcoming()
+            # Build candidate list: (wsl_at_held, fighter, wc, rank)
+            cands = []
+            for wc in wcs:
+                div = gs.divisions.get(wc)
+                if not div: continue
+                if _div_count(wc) >= div_cap:
+                    continue
+                for cid in div.rankings[:14]:
+                    f = gs.get_fighter(cid)
+                    if not f: continue
+                    if f.fighter_id in used_in_card: continue
+                    elig, reason = self._g_eligible(f, week, "ranked", booked_ids)
+                    if not elig: continue
+                    wait = self._g_weeks_since_last_fight(f.fighter_id)
+                    cur = int(getattr(gs, 'week_number', 0) or 0)
+                    wait_at_held = wait + max(0, week - cur)
+                    cands.append((wait_at_held, f, wc,
+                                   div.rankings.index(f.fighter_id) + 1))
+            if not cands:
+                G_COUNTER["ranked_slot_left_empty"] += 1
+                break
+            cands.sort(key=lambda t: (-t[0], t[3], t[1].fighter_id))
+            # Take the longest-waiting fighter and find nearest-ranked opponent
+            booked_this_pair_added = False
+            for wait_a, fa, wc, rank_a in cands:
+                if fa.fighter_id in used_in_card: continue
+                if _div_count(wc) >= div_cap: continue
+                div = gs.divisions.get(wc)
+                # Gather eligible ranked opponents in same wc
+                opps = []
+                for cid in div.rankings[:14]:
+                    if cid == fa.fighter_id: continue
+                    fb = gs.get_fighter(cid)
+                    if not fb: continue
+                    if fb.fighter_id in used_in_card: continue
+                    e2, _r = self._g_eligible(fb, week, "ranked", booked_ids)
+                    if not e2: continue
+                    # Not fought within 16 weeks
+                    last_f = self._weeks_since_fought(fa, fb)
+                    if last_f is not None and last_f < 16:
+                        continue
+                    r_a = rank_a
+                    r_b = div.rankings.index(fb.fighter_id) + 1
+                    # _would_decline_fight
+                    if self._would_decline_fight(fa, fb, r_a, r_b):
+                        continue
+                    if self._would_decline_fight(fb, fa, r_b, r_a):
+                        continue
+                    opps.append((abs(r_b - r_a),
+                                  -self._matchup_score(fa, fb),
+                                  fb.fighter_id, fb))
+                opps.sort(key=lambda t: t[:3])
+                if not opps:
+                    continue
+                fb = opps[0][3]
+                # r10 1.3 — pair reserve
+                if not self._g_pair_reserve_ok(fa, fb):
+                    G_COUNTER["elig_refused_reserve"] += 1
+                    continue
+                r_a = rank_a
+                r_b = div.rankings.index(fb.fighter_id) + 1
+                slot = self._assign_card_slot(
+                    event_name, self._matchup_score(fa, fb), False,
+                    combined_rating=fa.overall_rating + fb.overall_rating,
+                    f1_rank=r_a, f2_rank=r_b, f1=fa, f2=fb)
+                fdict = self._make_scheduled_fight(
+                    fa, fb, wc, event_name, week, slot, is_title=False)
+                if not fdict: continue
+                self._g_place_fight(card, fdict, week, reason="G_RANKED",
+                                     builder="weekly-build")
+                G_COUNTER["ranked_slot_filled"] += 1
+                used_in_card.add(fa.fighter_id); used_in_card.add(fb.fighter_id)
+                booked_this_pair_added = True
+                break
+            if not booked_this_pair_added:
+                G_COUNTER["ranked_slot_left_empty"] += 1
+                break
+
+        # ── Prelim pass ────────────────────────────────────────────
+        # OMB 2.2 — no div-cap LIFT. Observed 0 lifts across 40 × 52 in r11;
+        # could not be staged. If no eligible prelim pair exists under cap,
+        # the slot is counted (prelim_slot_left_empty) and left to repair.
+        def _prelim_count():
+            return sum(1 for f in (card.get("fights") or [])
+                        if _is_ai(f) and f.get("tier") == "prelim")
+        while _prelim_count() < pN:
+            booked_ids = self._g_fighters_on_upcoming()
+            cands = []
+            for wc in wcs:
+                div = gs.divisions.get(wc)
+                if not div: continue
+                if _div_count(wc) >= div_cap:
+                    continue
+                ranked_ids = set(div.rankings[:14])
+                # Candidate pool = unranked in this wc, eligible
+                for f in gs.fighters.values():
+                    if f.weight_class != wc: continue
+                    if f.fighter_id in ranked_ids: continue
+                    if f.fighter_id in used_in_card: continue
+                    elig, reason = self._g_eligible(f, week, "prelim", booked_ids)
+                    if not elig: continue
+                    wait = self._g_weeks_since_last_fight(f.fighter_id)
+                    cur = int(getattr(gs, 'week_number', 0) or 0)
+                    wait_at_held = wait + max(0, week - cur)
+                    cands.append((wait_at_held, f, wc))
+            if not cands:
+                G_COUNTER["prelim_slot_left_empty"] += 1
+                break
+            cands.sort(key=lambda t: (-t[0], t[1].fighter_id))
+            booked_this_pair_added = False
+            for wait_a, fa, wc in cands:
+                if fa.fighter_id in used_in_card: continue
+                if _div_count(wc) >= div_cap: continue
+                div = gs.divisions.get(wc)
+                ranked_ids = set(div.rankings[:14])
+                # Opponent: nearest overall rating, same wc, eligible, not
+                # fought in 8w.
+                opps = []
+                for fb in gs.fighters.values():
+                    if fb.weight_class != wc: continue
+                    if fb.fighter_id in ranked_ids: continue
+                    if fb.fighter_id == fa.fighter_id: continue
+                    if fb.fighter_id in used_in_card: continue
+                    e2, _r = self._g_eligible(fb, week, "prelim", booked_ids)
+                    if not e2: continue
+                    last_f = self._weeks_since_fought(fa, fb)
+                    if last_f is not None and last_f < 8:
+                        continue
+                    opps.append((abs(fb.overall_rating - fa.overall_rating),
+                                  -self._matchup_score(fa, fb),
+                                  fb.fighter_id, fb))
+                opps.sort(key=lambda t: t[:3])
+                if not opps: continue
+                fb = opps[0][3]
+                # r10 1.3 — pair reserve
+                if not self._g_pair_reserve_ok(fa, fb):
+                    G_COUNTER["elig_refused_reserve"] += 1
+                    continue
+                slot = self._assign_card_slot(
+                    event_name, self._matchup_score(fa, fb), False,
+                    combined_rating=fa.overall_rating + fb.overall_rating,
+                    f1_rank=None, f2_rank=None, f1=fa, f2=fb)
+                fdict = self._make_scheduled_fight(
+                    fa, fb, wc, event_name, week, slot, is_title=False)
+                if not fdict: continue
+                self._g_place_fight(card, fdict, week, reason="G_PRELIM",
+                                     builder="weekly-build")
+                G_COUNTER["prelim_slot_filled"] += 1
+                used_in_card.add(fa.fighter_id); used_in_card.add(fb.fighter_id)
+                booked_this_pair_added = True
+                break
+            if not booked_this_pair_added:
+                G_COUNTER["prelim_slot_left_empty"] += 1
+                break
+        # OMB3 T3 — mark card as G-built. pipeline_step's "week absent"
+        # test misses a blank card the player-fight path pre-created;
+        # with g_built we can distinguish a G-built card from a blank one.
+        card["g_built"] = True
+
+    def _g_repair(self, week: int) -> None:
+        """Run one repair pass on `week`'s card. A missing tier gets
+        filled with the same picks, stamped `builder="repair"`. Title
+        fights are NEVER a repair (2.5)."""
+        global G_COUNTER
+        gs = self._game_state
+        card = self._upcoming_cards.get(week)
+        if not card:
+            return
+        # OMB 2.5 — G repair ignores `locked`.
+        # OMB 2.6 — Repair-pass arithmetic counts AI fights only.
+        def _is_ai(f):
+            return f.get("builder") != "player"
+        want_total = self._g_week_target(week)
+        on_card = card.get("fights") or []
+        ai_on_card = [f for f in on_card if _is_ai(f)]
+        if len(ai_on_card) >= want_total:
+            return
+        rN, pN = self._g_tier_quota(week)
+        r_count = sum(1 for f in ai_on_card if f.get("tier") == "ranked")
+        p_count = sum(1 for f in ai_on_card if f.get("tier") == "prelim")
+        gap_r = max(0, rN - r_count)
+        gap_p = max(0, pN - p_count)
+        if gap_r == 0 and gap_p == 0:
+            return
+        # Prelim repair first (wider), then ranked.
+        # used_in_card keeps ALL fighters (player + AI) to avoid double-booking.
+        used_in_card = set()
+        for f in on_card:
+            used_in_card.add(f.get("fighter1_id", ""))
+            used_in_card.add(f.get("fighter2_id", ""))
+        wcs = list(gs.WEIGHT_CLASSES)
+        def _div_count(wc):
+            return sum(1 for f in (card.get("fights") or [])
+                        if _is_ai(f) and f.get("weight_class") == wc)
+        div_cap = self._g_div_cap(week)
+        booked_ids = self._g_fighters_on_upcoming()
+        event_name = card.get("event_name") or self._dfc_label(week)
+        for tier_want, N_need in (("prelim", gap_p), ("ranked", gap_r)):
+            filled = 0
+            while filled < N_need:
+                cands = []
+                for wc in wcs:
+                    div = gs.divisions.get(wc)
+                    if not div: continue
+                    if _div_count(wc) >= div_cap: continue
+                    ranked_ids = set(div.rankings[:14])
+                    for f in gs.fighters.values():
+                        if f.weight_class != wc: continue
+                        if f.fighter_id in used_in_card: continue
+                        if tier_want == "ranked":
+                            if f.fighter_id not in ranked_ids: continue
+                        else:
+                            if f.fighter_id in ranked_ids: continue
+                        elig, reason = self._g_eligible(
+                            f, week, tier_want, booked_ids)
+                        if not elig: continue
+                        wait = self._g_weeks_since_last_fight(f.fighter_id)
+                        cur = int(getattr(gs, 'week_number', 0) or 0)
+                        wait_at_held = wait + max(0, week - cur)
+                        cands.append((wait_at_held, f, wc))
+                if not cands:
+                    break
+                cands.sort(key=lambda t: (-t[0], t[1].fighter_id))
+                _placed = False
+                for wait_a, fa, wc in cands:
+                    if fa.fighter_id in used_in_card: continue
+                    if _div_count(wc) >= div_cap: continue
+                    div = gs.divisions.get(wc)
+                    ranked_ids = set(div.rankings[:14])
+                    opps = []
+                    for fb in gs.fighters.values():
+                        if fb.weight_class != wc: continue
+                        if fb.fighter_id == fa.fighter_id: continue
+                        if fb.fighter_id in used_in_card: continue
+                        if tier_want == "ranked":
+                            if fb.fighter_id not in ranked_ids: continue
+                        else:
+                            if fb.fighter_id in ranked_ids: continue
+                        e2, _r = self._g_eligible(fb, week, tier_want, booked_ids)
+                        if not e2: continue
+                        min_gap = 16 if tier_want == "ranked" else 8
+                        last_f = self._weeks_since_fought(fa, fb)
+                        if last_f is not None and last_f < min_gap: continue
+                        opps.append((abs(fb.overall_rating - fa.overall_rating),
+                                      -self._matchup_score(fa, fb),
+                                      fb.fighter_id, fb))
+                    opps.sort(key=lambda t: t[:3])
+                    if not opps: continue
+                    fb = opps[0][3]
+                    slot = "prelim" if tier_want == "prelim" else "main_card"
+                    fdict = self._make_scheduled_fight(
+                        fa, fb, wc, event_name, week, slot, is_title=False)
+                    if not fdict: continue
+                    self._g_place_fight(card, fdict, week, reason="G_REPAIR",
+                                         builder="repair")
+                    G_COUNTER["repair_fights"] += 1
+                    used_in_card.add(fa.fighter_id); used_in_card.add(fb.fighter_id)
+                    filled += 1
+                    _placed = True
+                    break
+                if not _placed:
+                    break
+
+    def _g_pipeline_initial(self) -> None:
+        """At new_game: build weeks 1..8 nearest-first."""
+        if not self._game_state:
+            return
+        for w in range(1, 9):
+            self._g_build_card(w)
+
+    def _g_pipeline_step(self) -> None:
+        """Each advance_week: build every card in the window that G
+        has not built yet (missing or g_built=False); repair any card
+        already G-built that is under target counting AI fights only."""
+        if not self._game_state:
+            return
+        current = self._game_state.week_number
+        # OMB3 T3 — build every card in the window G has not yet built,
+        # around whatever player fights sit on it.
+        for w in range(current + 1, current + PIPELINE_WINDOW_WEEKS + 1):
+            _c = self._upcoming_cards.get(w)
+            if _c is None or not _c.get("g_built"):
+                self._g_build_card(w)
+        # OMB3 T6 — repair trigger counts AI fights only; a player fight
+        # on a card does not cover an AI slot.
+        for w in range(current + 1, current + PIPELINE_WINDOW_WEEKS + 1):
+            card = self._upcoming_cards.get(w)
+            if not card: continue
+            ai_count = sum(1 for f in (card.get("fights") or [])
+                           if f.get("builder") != "player")
+            if ai_count < self._g_week_target(w):
+                self._g_repair(w)
+
     def initialize_card_pipeline(self) -> None:
         """
         Called once on new_game.
@@ -17127,6 +18159,18 @@ class GameBridge:
         - Ranked matchups fill remaining slots from all available fighters
         """
         if not self._game_state:
+            return
+        # r9 G mode replaces this entire initial-pipeline build.
+        if OPENING_MONTH_MODE == "G":
+            # Initialize title-claims stash on the bridge.
+            if not hasattr(self, '_g_title_claims'):
+                self._g_title_claims = []
+            # OMB4 F1 — a new G game is G-built. Mark it so save/load
+            # does NOT re-run the migration on reload (which would strip
+            # every announced AI fight). Only new_game sets this here;
+            # the load path sets it after a successful migration.
+            self._schedule_version = 2
+            self._g_pipeline_initial()
             return
         current = self._game_state.week_number
 
@@ -17368,6 +18412,12 @@ class GameBridge:
         """
         if not self._game_state:
             return
+        # r9 G mode replaces every AI-booking phase of the top-up.
+        if OPENING_MONTH_MODE == "G":
+            if not hasattr(self, '_g_title_claims'):
+                self._g_title_claims = []
+            self._g_pipeline_step()
+            return
         current = self._game_state.week_number
 
         # Phase 1: cancellation re-eval — drop queue items with broken pairs
@@ -17501,11 +18551,21 @@ class GameBridge:
                 "fight_count": len(card["fights"]),
                 "fights":      card["fights"],
                 "has_title":   any(f.get("is_title_fight") for f in card["fights"]),
+                # OMB 3.1 — expose under the key the template reads
+                # (`player_has_fight`), AND keep `has_player` for any bridge
+                # consumer that already reads the old name.
                 "has_player":  any(
                     f.get("fighter1_id") in {pf.fighter_id for pf in self.get_player_fighters()} or
                     f.get("fighter2_id") in {pf.fighter_id for pf in self.get_player_fighters()}
                     for f in card["fights"]
                 ),
+                "player_has_fight":  any(
+                    f.get("fighter1_id") in {pf.fighter_id for pf in self.get_player_fighters()} or
+                    f.get("fighter2_id") in {pf.fighter_id for pf in self.get_player_fighters()}
+                    for f in card["fights"]
+                ),
+                # OMB 3.1 — events page BIG CARD badge
+                "is_big":      (wk % 4 == 0),
             })
             if len(out) >= limit:
                 break
@@ -17527,6 +18587,71 @@ class GameBridge:
         target_week = fight.get("week",
                        self._game_state.week_number + fight.get("weeks_until", 4))
 
+        # OMB 2.7 PROPOSED, built as default — G mode treats the player
+        # fight as an extra bout. Stamps builder="player", never calls
+        # _build_card_for_week, never strips an AI fight. If the week has
+        # no card, create an empty G card and let _g_pipeline_step fill
+        # around it.
+        if OPENING_MONTH_MODE == "G":
+            # E1 (2026-12-31) — player title fights land on the first big
+            # card (week % 4 == 0) at or after target_week whose card has
+            # fewer than two title fights; a missing card is created blank
+            # and _g_pipeline_step fills around it. Non-title player fights
+            # remain on target_week as negotiated.
+            if fight.get("is_title_fight"):
+                while True:
+                    if target_week % 4 != 0:
+                        target_week += 1
+                        continue
+                    _card_here = self._upcoming_cards.get(target_week)
+                    _tc = (sum(1 for f in (_card_here.get("fights") or [])
+                                if f.get("is_title_fight"))
+                           if _card_here else 0)
+                    if _tc < 2:
+                        break
+                    target_week += 4
+
+            # Ensure the card exists at the final target_week; do NOT run
+            # the off-mode builder
+            if target_week not in self._upcoming_cards:
+                _blank = self._create_empty_card_dict(target_week)
+                _blank["event_name"] = self._dfc_label(target_week)
+                self._ledger.set_card(target_week, _blank, fight_reason="OPENING_CARD")
+            card = self._upcoming_cards[target_week]
+
+            # Stamps required for 2.1/2.6/2.7
+            f1 = self._game_state.get_fighter(fight.get("fighter1_id", ""))
+            f2 = self._game_state.get_fighter(fight.get("fighter2_id", ""))
+            div1 = self._game_state.divisions.get(f1.weight_class) if f1 else None
+            _r1 = (div1.rankings.index(f1.fighter_id) + 1
+                   if div1 and f1 and f1.fighter_id in div1.rankings else None)
+            _r2 = (div1.rankings.index(f2.fighter_id) + 1
+                   if div1 and f2 and f2.fighter_id in div1.rankings else None)
+            fight["builder"] = "player"
+            fight["week_booked"] = int(getattr(self._game_state, 'week_number', 0) or 0)
+            fight["f1_rank_at_booking"] = _r1
+            fight["f2_rank_at_booking"] = _r2
+            # No tier stamp (per 2.7).
+            fight["event_name"] = card["event_name"]
+            self._ledger.set_week(fight, target_week)
+            fight["weeks_until"] = target_week - self._game_state.week_number
+            # OMB3 T5 — billing by rank, same rule as off mode. Reuse
+            # `_assign_card_slot` with the matchup score and ranks so a
+            # player fight slots the same as a same-rank AI fight.
+            _score = self._matchup_score(f1, f2, fight.get("is_title_fight", False)) \
+                     if (f1 and f2) else 50
+            fight["card_slot"] = self._assign_card_slot(
+                card["event_name"], _score,
+                fight.get("is_title_fight", False),
+                combined_rating=((f1.overall_rating + f2.overall_rating)
+                                  if (f1 and f2) else 100),
+                f1_rank=_r1, f2_rank=_r2, f1=f1, f2=f2,
+            )
+            fight["matchup_score"] = round(_score, 1)
+            self._ledger.place_on_card(card, fight, target_week, "PLAYER_INJECTION")
+            return card["event_name"]
+
+        # ─── off mode (unchanged) ─────────────────────────────────────
         # Find or create card for target_week
         if target_week not in self._upcoming_cards:
             self._ledger.set_card(target_week, self._build_card_for_week(target_week), fight_reason=None)
@@ -18837,6 +19962,15 @@ class GameBridge:
             "fighter1_stats": eng_result.fighter1_stats,
             "fighter2_stats": eng_result.fighter2_stats,
         }
+        # E2 (2026-12-31) — propagate G-mode stamps onto the held-event
+        # result row so the player fight carries the same card metadata
+        # as AI fights. Only copy keys present on the fight dict.
+        for _k in ("tier", "builder", "week_booked", "title_path",
+                    "f1_is_champion_at_booking", "f2_is_champion_at_booking",
+                    "f1_rank_at_booking", "f2_rank_at_booking",
+                    "card_slot", "matchup_score"):
+            if _k in fight:
+                result[_k] = fight[_k]
 
         # ── Fight injury rolls for player fights ─────────────────────
         if INJURY_AVAILABLE and self._injury_system and self._game_state:
@@ -21564,6 +22698,10 @@ class GameBridge:
                     "history":             [{"by": "AI", "decision": "ACCEPT",
                                              "purse": base_purse}],
                     "event_name":          event_name,
+                    # E3 (2026-12-31) — lapse clock for G-mode
+                    # _lapse_stale_negotiations. Bumped on every
+                    # state change in respond_to_negotiation.
+                    "last_change_week":    current_week,
                 }
                 self._pending_negotiations[neg_id] = neg
                 self._news_items.insert(0, {
@@ -21599,6 +22737,54 @@ class GameBridge:
 
         for cid in to_remove:
             self._pending_challenges.pop(cid, None)
+
+    # ── E3 (2026-12-31) — G-mode negotiation lapse ────────────────────
+    # Statuses a pending negotiation can hold (observed in this file):
+    #   AI_ACCEPTED           — AI said yes to the challenge
+    #                           → WAITING on player
+    #   AI_COUNTERED          — AI countered the player's counter
+    #                           → WAITING on player
+    #   AI_ACCEPTED_COUNTER   — AI accepted player's counter
+    #                           → WAITING on player (to confirm/walk)
+    #   COMPLETED             — fight booked (resolved, not waiting)
+    #   BROKEN_DOWN           — talks collapsed (resolved)
+    #   AI_DECLINED           — AI declined mid-exchange (resolved)
+    # G mode (and G mode only) lapses waiting-on-player negs after
+    # (current - last_change_week) >= G_NEG_LAPSE_WEEKS (= 5).
+    G_NEG_LAPSE_WEEKS = 5
+    _NEG_WAITING_STATUSES = (
+        "AI_ACCEPTED", "AI_COUNTERED", "AI_ACCEPTED_COUNTER",
+    )
+
+    def _lapse_stale_negotiations(self, current_week: int) -> None:
+        """G-mode only. A negotiation that has sat in a waiting-on-player
+        state for G_NEG_LAPSE_WEEKS weeks since the last side change is
+        marked BROKEN_DOWN; the player gets one news line. Records
+        without last_change_week (legacy / pre-E3 saves) are stamped
+        with current_week on first observation."""
+        if OPENING_MONTH_MODE != "G":
+            return
+        if not self._pending_negotiations:
+            return
+        for nid, neg in list(self._pending_negotiations.items()):
+            status = neg.get("status", "")
+            if status not in self._NEG_WAITING_STATUSES:
+                continue
+            lcw = neg.get("last_change_week")
+            if lcw is None:
+                # First time we see this neg under E3 — stamp and defer.
+                neg["last_change_week"] = current_week
+                continue
+            if current_week - int(lcw) >= self.G_NEG_LAPSE_WEEKS:
+                neg["status"] = "BROKEN_DOWN"
+                _opp_name = neg.get("ai_fighter_name", "Opponent")
+                self._news_items.insert(0, {
+                    "headline": (f"⌛ {_opp_name}'s camp moved on — "
+                                 f"your negotiation lapsed."),
+                    "category":   "signing",
+                    "week":       current_week,
+                    "fighter_id": neg.get("ai_fighter_id", ""),
+                })
 
     def get_pending_challenges(self) -> List[Dict[str, Any]]:
         """Return pending challenges for dashboard display."""
