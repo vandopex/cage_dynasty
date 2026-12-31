@@ -156,3 +156,5 @@ Moved verbatim from `CLAUDE.md` on 2026-12-21 (ARCHIVE5). Source: `CLAUDE.md` at
 - GENERATOR1 PHASE B [COMMITTED as C38, 2026-09-05] → `claude/claude_md_archive_2026b.md` : L3313-3486 <!-- ARCHIVE2 -->
 - GENERATOR1 PHASE C [COMMITTED as C39, 2026-09-05] → `claude/claude_md_archive_2026b.md` : L3487-3675 <!-- ARCHIVE2 -->
 - GENERATOR1 PHASE D [COMMITTED as C40, 2026-09-05] → `claude/claude_md_archive_2026b.md` : L3676-3806 <!-- ARCHIVE2 -->
+- claude/opening_month1_filing_2026-12-31.md — OPENING-MONTH1 weekly schedule (booker G), commits 2664c2b + e028cf1: what was built, Van's rulings of 2026-12-31, forty-seed table, not-shown list, numbers filed false.
+- claude/tools/opening_month_checker_v4.py — standing checker K1 to K14 for schedule rows (env OM_FIRST_WEEK); run on raw rows before any booking number is quoted.
