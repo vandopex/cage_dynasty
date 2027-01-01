@@ -2573,12 +2573,21 @@ class GameBridge:
                 print(f"Creating player's fighter: {fighter_data.get('name')}")
                 self._create_player_fighter(fighter_data)
             
-            # Initialize the 8-week card pipeline
-            self.initialize_card_pipeline()
-            # F37 fix: populate weeks 4-6 organically so the player
-            # doesn't open to 3 empty cards. Without this, those
-            # weeks sit at 0 fights until the first advance_week.
-            self._top_up_pipeline()
+            # EVENTS-FIX1 R1 (sandbox 2026-12-31): under
+            # OPENING_MONTH_MODE=="G" the opening cards are built
+            # AFTER AI OVR NORMALIZE and the end-of-new_game
+            # _update_all_rankings, so fights book on the rankings
+            # the player is shown at week 0. The move is at the
+            # bottom of new_game, just before self._clear_cache().
+            # With the mode "off" the build runs here, exactly as
+            # on main.
+            if OPENING_MONTH_MODE != "G":
+                # Initialize the 8-week card pipeline
+                self.initialize_card_pipeline()
+                # F37 fix: populate weeks 4-6 organically so the player
+                # doesn't open to 3 empty cards. Without this, those
+                # weeks sit at 0 fights until the first advance_week.
+                self._top_up_pipeline()
 
             # Store coach data for passive training and advice
             if coach_data:
@@ -2687,6 +2696,13 @@ class GameBridge:
                 self._update_all_rankings(bypass_clamp=True)
             except Exception as _rankings_e_rank_e:
                 print(f"⚠️  [RANKINGS-E] end-of-new_game ranking call FAILED: {type(_rankings_e_rank_e).__name__}: {_rankings_e_rank_e}")
+
+            # EVENTS-FIX1 R1 — G-mode opening-card build is moved here,
+            # so the booker reads the rankings that have been rewritten
+            # by the end-of-new_game _update_all_rankings above.
+            if OPENING_MONTH_MODE == "G":
+                self.initialize_card_pipeline()
+                self._top_up_pipeline()
 
             self._clear_cache()
             return True
