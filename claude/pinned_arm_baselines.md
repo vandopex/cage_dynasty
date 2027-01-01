@@ -24,6 +24,8 @@ Reference hashes from `d978211` onward, seed 20261114: simulated rows (1,315) `9
 
 live12 with OPENING_MONTH_MODE="G" (the built default from commit 2664c2b): b22d6774fb1749dcc339cd9740225ffaeeef60243d240ae7200962957e2147f0 — two processes, main tree, PYTHONHASHSEED=0, 2026-12-31 (cc's lines; outputs/opening_month_build/attach6/A1). With OPENING_MONTH_MODE="off" the sim pin (9f850586…) and the live12 pin (e99821da…) are unchanged and MATCH on the same bytes. A harness that does not set the mode now runs "G".
 
+live12 with OPENING_MONTH_MODE="G" from commit 99e30dc (EVENTS-FIX1) onward: fdce4678c703b72dba9c4959e1560a4e193821e2f137c0e34acbeaece797abe5 (216 rows) — two runs, real tree, seed 20261114, PYTHONHASHSEED=0, 2026-12-31 (outputs/events_fix1_build/; run-log lines read by the architect seat). It replaces b22d6774fb1749dcc339cd9740225ffaeeef60243d240ae7200962957e2147f0. With OPENING_MONTH_MODE="off" the sim reference, the live12 reference and the five arm pins did not change at 99e30dc.
+
 ## Superseded 2026-12-26 by d978211 (2bf8121 to 28ea3d2; outputs/draw_record_build3/pins_post_commit/)
 
 Re-pinned 2026-12-26 at commit `481d8a4` (DRAW-PAY1), which follows `2bf8121` (DRAW-RECORD1) and `ab7a029` (RIVALRY-EARNED1). Seed 20261114. The build run and the run after the last commit produced the same five hashes. Three commits moved these values in two steps:
