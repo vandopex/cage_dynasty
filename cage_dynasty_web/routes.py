@@ -439,32 +439,68 @@ def register_routes(app):
     
     @app.route('/start-game')
     def start_game():
-        """Finalize setup and start the game."""
+        """Finalize setup and start the game.
+
+        NEWGAME-CLEAN1 (D2): new_game() runs on a FRESH GameBridge.
+        On success the fresh bridge atomically replaces the user's
+        current bridge in app.game_bridges; on failure the fresh
+        bridge is discarded and the user's old bridge is untouched.
+        Opening the wizard and leaving it changes nothing. A second
+        /start-game on the same wizard session hits the session-key
+        guard below (the first /start-game pops them), so no second
+        world gets built on top of the first.
+
+        The coach market the player was shown at /setup/coach is
+        carried over from the OLD bridge to the fresh one as a deep
+        copy (minus the picked coach, which was already removed by
+        setup_coach POST via remove_from_coach_market). This keeps
+        the week-0 in-game hire list identical to what the player
+        saw at setup — the unfixed behaviour on a clean start — and
+        nothing else crosses from the old bridge.
+        """
         if 'camp_name' not in session:
             return redirect(url_for('setup_camp'))
-        
-        # Get full coach and fighter data from session
+
         coach_data = session.get('selected_coach', {})
         fighter_data = session.get('selected_fighter', {})
-        
-        # Start the game through the bridge
-        bridge = get_bridge()
-        success = bridge.new_game(
+
+        uid = session.get('user_id') or 'anon'
+
+        # Read the current bridge's coach market BEFORE building the
+        # fresh one. copy.deepcopy so the fresh bridge owns its own
+        # dicts and mutating the old list afterwards cannot reach in.
+        import copy as _copy
+        _old = app.game_bridges.get(uid)
+        _old_coach_market = list(getattr(_old, '_coach_market', []) or []) if _old is not None else []
+
+        fresh = _GameBridge()
+        fresh._user_id = uid
+        success = fresh.new_game(
             camp_name=session.get('camp_name', 'My Gym'),
             camp_location=session.get('camp_location', 'Las Vegas, NV'),
             camp_tier=session.get('camp_tier', 'GARAGE'),
             coach_data=coach_data,
             fighter_data=fighter_data
         )
-        
+
         if not success:
             flash("Error starting game. Please try again.", "error")
             return redirect(url_for('new_game'))
-        
-        # Clear session setup data
+
+        # Carry over the setup-time coach market as a deep copy.
+        # new_game itself does not touch _coach_market (grep: no read
+        # of _coach_market in _new_game_impl, only in get_coach_market
+        # / remove_from_coach_market / save/load / __init__). So this
+        # assignment replaces the fresh bridge's empty list with a
+        # fully independent copy of what the player was shown.
+        fresh._coach_market = _copy.deepcopy(_old_coach_market)
+        fresh._coach_market_week = 0
+
+        app.game_bridges[uid] = fresh
+
         for key in ['camp_name', 'camp_location', 'camp_tier', 'selected_coach', 'selected_fighter', 'available_coaches', 'available_prospects']:
             session.pop(key, None)
-        
+
         flash(f"Welcome to Cage Dynasty! Your journey begins now.", "success")
         return redirect(url_for('dashboard'))
     
