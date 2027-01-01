@@ -114,7 +114,7 @@ active save — describe the mechanism, not the instance.
 
 <!-- ARCHIVE3 --> The live backlog is `claude/backlog.md` (disk canonical, edited in place). Read it before scoping any docket. Moved verbatim from here at f9b1b8a (md5 0062f1d92a7116dead4842959130cc88, 524 lines).
 
-Render runs `d083f34` (accepted 2026-12-28); DRAW-TITLE-DEFENSE-LIVE1 and DRAW-PAGES1 are live. OPENING-MONTH1 (weekly schedule, booker G) is COMMITTED at 2664c2b + e028cf1 and NOT DEPLOYED; the deploy is Van's. Record: `claude/opening_month1_filing_2026-12-31.md`. Next: deploy prep, TITLE-CARD1 (ruled, not built), CLAUDE-SLIM1; then judges, LABELS2, world generation, living roster.
+Render runs `9aa90b4` (accepted 2026-12-31; filing `claude/render_deploy_2026-12-31_9aa90b4.md`); OPENING-MONTH1 (weekly schedule, booker G, commits 2664c2b + e028cf1), DRAW-TITLE-DEFENSE-LIVE1 and DRAW-PAGES1 are live. No deploy is owed. Record: `claude/opening_month1_filing_2026-12-31.md`. Open from the deploy: EVENTS-PAGE-SEEN1 (backlog). Next: TITLE-CARD1 (ruled, not built), CLAUDE-SLIM1; then judges, LABELS2, world generation, living roster.
 
 # CAGE DYNASTY — Claude Code instructions
 
