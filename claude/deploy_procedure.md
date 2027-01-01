@@ -1,4 +1,4 @@
-# Deploy procedure — disk-canonical (v2.0, 2026-12-13, Render)
+# Deploy procedure — disk-canonical (v2.1, 2027-01-01, Render)
 
 Supersedes v1.1 (PythonAnywhere), preserved byte-identical at
 claude/deploy_procedure_pa_v1_1.md. Filings record what happened; this
@@ -9,12 +9,30 @@ Ruled by Van 2026-12-13 (architect chat): the steps below; docs-only
 commits never trigger a deploy; each deploy's evidence is filed in a
 tracked file under claude/.
 
+v2.1, 2027-01-01. Ruled by Van (architect chat), his words: 08:30 "you
+can have render access, ive told you this." and 08:35 "cc can have
+access. do not open enviroment. cc can deploy. i want it to." RULED: the
+architect seat and cc may use Render; cc may deploy; nobody opens the
+Render environment (no listing, reading or changing of environment
+variables). NOT RULED: turning Auto-Deploy on; a deploy without a prompt
+Van sent; rollbacks; any change to the log gates. Who does what in steps
+6 and 7 below is the architect seat's arrangement under that ruling, not
+Van's ruling, and he can overrule it. v2.0's text for the changed
+lines: Host said "every deploy is a Manual Deploy by Van from the Render
+dashboard. cc has no Render access. Every Render-side fact in a filing
+is Van-reported and labelled so."; step 6 was Van's Manual Deploy; step
+7 was Van saving the log.
+
 ## Host
 
 Render web service `cage_dynasty`, https://cage-dynasty.onrender.com.
-Auto-Deploy is Off: every deploy is a Manual Deploy by Van from the
-Render dashboard. cc has no Render access. Every Render-side fact in a
-filing is Van-reported and labelled so.
+Auto-Deploy is Off. A deploy is triggered by cc through its Render
+tool, and only as a step of a prompt Van sent that names the full SHA;
+Van may still deploy by hand from the dashboard. The architect seat
+reads Render (services, deploys, logs) and triggers nothing. Nobody
+opens the Environment section or the environment variables. Every
+Render-side fact in a filing says who read it: the architect seat from
+Render, cc from Render, or Van-reported.
 
 ## Inputs
 
@@ -36,12 +54,16 @@ filing is Van-reported and labelled so.
    observable result the new code must produce and the old code cannot.
    Where the old behaviour is observable, Van records a "before" reading
    with its time. No prediction, no deploy.
-6. Deploy. Van: Render dashboard -> cage_dynasty -> Manual Deploy ->
-   Deploy latest commit.
-7. Evidence. Van saves the deploy log from its first line (scroll to the
-   top of the log before copying) and the dashboard header: deploy id,
-   status, trigger, source. Never the Environment section. cc stores the
-   log unchanged and records its sha256.
+6. Deploy. cc triggers a deploy of newRender on the `cage_dynasty`
+   service and records the deploy id, or Van: Render dashboard ->
+   cage_dynasty -> Manual Deploy -> Deploy latest commit. cc does not
+   clear the build cache, change a setting, or deploy any other commit.
+7. Evidence. The architect seat reads the deploy record (id, status,
+   trigger, commit, times) and the deploy log from its first line
+   directly from Render, and stores the log unchanged with its sha256.
+   cc's own account of the deploy is not evidence. If the architect
+   seat cannot read Render, Van pastes the log from its first line and
+   the dashboard header. Never the Environment section.
 8. Log gates, each quoted by line number from the stored log:
    a. The checkout line carries the full newRender SHA.
    b. `[BUILD-COMMIT]` carries the same full SHA.
