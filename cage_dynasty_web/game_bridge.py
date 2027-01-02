@@ -1736,6 +1736,227 @@ MIN_CARD_FIGHTS = 8
 # a player fight is an extra bout on its card (OMB 2.7).
 # ============================================================================
 OPENING_MONTH_MODE: str = "G"  # OMB 2.1 — built file defaults to G
+
+# MAIN-EVENT1 round 3 — two switches, both default on.
+# S = slot-ordering rule (mode-G-only, gated below).
+# R = rounds rule: 5 rounds only for title fights and the one main_event;
+# mode G only.
+MAIN_EVENT1_SLOT_ON: bool = True
+MAIN_EVENT1_ROUNDS_ON: bool = True
+
+# F5 — counters per path × reason. Flat dict keyed by
+# "<method>__<reason>__<stat>". Stats:
+#   ran      — the ledger method ran
+#   applied  — the rule was applied after it
+#   skipped  — the rule was skipped (and why: mode_off / switch_off /
+#              empty_card / not_announced_incumbency)
+#   errors   — the rule raised (F1; also stored in ME3_LAST_ERROR)
+# The harness prints this dict and aggregates across seeds.
+ME3_COUNTERS: dict = {}
+ME3_LAST_ERROR: dict = {}  # {week: <last traceback string>}
+
+
+def _me3_count(method, reason, stat):
+    key = f"{method}__{reason}__{stat}"
+    ME3_COUNTERS[key] = ME3_COUNTERS.get(key, 0) + 1
+
+
+def _me3_fighter_rank_for_order(fight, side, game_state):
+    """Return rank for ordering. Champion → 0, ranked n → n, unranked
+    → 16. Champion is signalled by fN_is_champion_at_booking=True; if
+    that field is missing the current division's champion_id is
+    checked. The sentinel 16 is the 15-rank cap + 1."""
+    champ_key = f"f{side}_is_champion_at_booking"
+    rank_key = f"f{side}_rank_at_booking"
+    fid_key = f"fighter{side}_id"
+    if champ_key in fight and fight[champ_key]:
+        return 0
+    if rank_key in fight and fight[rank_key] is not None:
+        try:
+            v = int(fight[rank_key])
+            if v >= 1:
+                return v
+        except (TypeError, ValueError):
+            pass
+    # Fallback: read current rank from game_state.
+    fid = fight.get(fid_key, "")
+    if not fid or not game_state:
+        return 16
+    f = game_state.get_fighter(fid)
+    if not f:
+        return 16
+    div = game_state.divisions.get(getattr(f, "weight_class", None))
+    if not div:
+        return 16
+    if div.champion_id == fid:
+        return 0
+    if fid in div.rankings:
+        return div.rankings.index(fid) + 1
+    return 16
+
+
+def _me3_stamp_ranks_if_missing(fight, game_state):
+    """G2: stamp fN_rank_at_booking / fN_is_champion_at_booking ONLY if
+    NEITHER key is present. A present-but-None / empty value means
+    unranked (the reader returns 16). Once stamped, it is NEVER
+    re-written, so the order cannot shift later because someone's
+    division ranking changed. Returns True only when a stamp was added."""
+    patched = False
+    for side in (1, 2):
+        rank_key = f"f{side}_rank_at_booking"
+        champ_key = f"f{side}_is_champion_at_booking"
+        fid_key = f"fighter{side}_id"
+        # BOTH keys absent → stamp once. Either present (even as None) → leave alone.
+        if rank_key not in fight and champ_key not in fight:
+            fid = fight.get(fid_key, "")
+            f = game_state.get_fighter(fid) if (fid and game_state) else None
+            div = (game_state.divisions.get(getattr(f, "weight_class", None))
+                   if (f and game_state) else None)
+            if div and f:
+                fight[rank_key] = ((div.rankings.index(fid) + 1)
+                                    if fid in div.rankings else None)
+                fight[champ_key] = (div.champion_id == fid)
+            else:
+                fight[rank_key] = None
+                fight[champ_key] = False
+            patched = True
+    return patched
+
+
+def _me3_reorder_card(card, game_state, reason="UNKNOWN", is_announce=False):
+    """The slot-ordering rule. H1: only runs on an announced card
+    (`g_built` truthy). Callers guard that before invoking; the rule
+    no longer checks.
+
+    At the `announce` call (`is_announce=True`), nobody is an incumbent
+    yet — ties break on popularity then fight_id. On every later run,
+    the current main_event and co_main win ties. The prior
+    non-announced branch has been deleted (H1: unreachable now).
+
+    Idempotent. Does nothing when the card has no fights."""
+    fights = card.get("fights") or []
+    if not fights:
+        return
+    # Incumbents (always read when not in the first-announce call).
+    inc_me = ""
+    inc_cm = ""
+    if not is_announce:
+        for f in fights:
+            s = f.get("card_slot", "")
+            if s == "main_event":
+                inc_me = f.get("fight_id", "")
+            elif s == "co_main":
+                inc_cm = f.get("fight_id", "")
+    # Stamp any missing booking ranks.
+    for f in fights:
+        _me3_stamp_ranks_if_missing(f, game_state)
+
+    def _pop(fid):
+        if not fid or not game_state:
+            return 0
+        f = game_state.get_fighter(fid)
+        return int(getattr(f, "popularity", 0) or 0) if f else 0
+
+    def key(f):
+        r1 = _me3_fighter_rank_for_order(f, 1, game_state)
+        r2 = _me3_fighter_rank_for_order(f, 2, game_state)
+        fid = f.get("fight_id", "")
+        if is_announce:
+            incumb = 2  # neutral — nobody is an incumbent yet
+        elif fid == inc_me:
+            incumb = 0
+        elif fid == inc_cm:
+            incumb = 1
+        else:
+            incumb = 2
+        pop = _pop(f.get("fighter1_id", "")) + _pop(f.get("fighter2_id", ""))
+        return (
+            0 if f.get("is_title_fight") else 1,
+            r1 + r2,
+            incumb,
+            -pop,
+            str(fid or ""),
+        )
+
+    ordered = sorted(fights, key=key)
+    chosen_me_fid = ordered[0].get("fight_id", "")
+    chosen_cm_fid = ordered[1].get("fight_id", "") if len(ordered) >= 2 else ""
+    # Demote stale main_event / co_main on fights NOT at slots 0/1.
+    for f in fights:
+        fid = f.get("fight_id", "")
+        s = f.get("card_slot", "")
+        if s == "main_event" and fid != chosen_me_fid:
+            f["card_slot"] = "main_card"
+        elif s == "co_main" and fid != chosen_cm_fid:
+            f["card_slot"] = "main_card"
+    ordered[0]["card_slot"] = "main_event"
+    if len(ordered) >= 2:
+        ordered[1]["card_slot"] = "co_main"
+
+
+def _me4_on_change_for(bridge):
+    """G1: return a closure-bound callback for this specific bridge.
+    The ledger will hold this callable and call it on every change.
+    The closure captures `bridge` so the rule reads THIS bridge's
+    `_game_state`, never a process-global one. Counters remain module-
+    level because they are harness-facing only and survive resets.
+    """
+    def _cb(method, reason, card, week):
+        _me3_count(method, reason, "ran")
+        if not MAIN_EVENT1_SLOT_ON:
+            _me3_count(method, reason, "skipped_switch_off")
+            return
+        if OPENING_MONTH_MODE != "G":
+            _me3_count(method, reason, "skipped_mode_off")
+            return
+        if not (card.get("fights") or []):
+            _me3_count(method, reason, "skipped_empty_card")
+            return
+        # H1: the rule only runs on cards the weekly builder has already
+        # announced. A card that is not announced yet keeps whatever slot
+        # the booker gave the fight (same as HEAD).
+        if not card.get("g_built"):
+            _me3_count(method, reason, "skipped_not_announced")
+            return
+        try:
+            _me3_reorder_card(card, bridge._game_state, reason=reason)
+            _me3_count(method, reason, "applied")
+        except Exception as _e:
+            _me3_count(method, reason, "errors")
+            import traceback as _tb
+            ME3_LAST_ERROR[week] = "".join(
+                _tb.format_exception(type(_e), _e, _e.__traceback__))
+    return _cb
+
+
+def _me4_run_at_announce(bridge, card, week):
+    """H1: invoked by the weekly builder after it sets `g_built = True`
+    on the card it just finished. Counted under method="announce",
+    reason="ANNOUNCE". Ties break on popularity then fight_id (no
+    incumbent yet). Later changes to the card go through the ledger
+    callback above, which uses incumbency."""
+    reason = "ANNOUNCE"
+    _me3_count("announce", reason, "ran")
+    if not MAIN_EVENT1_SLOT_ON:
+        _me3_count("announce", reason, "skipped_switch_off")
+        return
+    if OPENING_MONTH_MODE != "G":
+        _me3_count("announce", reason, "skipped_mode_off")
+        return
+    if not (card.get("fights") or []):
+        _me3_count("announce", reason, "skipped_empty_card")
+        return
+    try:
+        _me3_reorder_card(card, bridge._game_state, reason=reason,
+                           is_announce=True)
+        _me3_count("announce", reason, "applied")
+    except Exception as _e:
+        _me3_count("announce", reason, "errors")
+        import traceback as _tb
+        ME3_LAST_ERROR[week] = "".join(
+            _tb.format_exception(type(_e), _e, _e.__traceback__))
+
+
 G_REST_FLOOR = 5
 G_CHAMP_TITLE_DUE_WEEKS = 22
 G_PLAYER_FREE_FLOOR = 5
@@ -2136,8 +2357,11 @@ class GameBridge:
         # BOOKING-LEDGER1 S1: ledger owns the two AI booking stores. Must
         # exist before any store assignment goes through the property
         # setters below.
+        # MAIN-EVENT1 G1: pass a bridge-bound callback. The closure
+        # captures self so the rule reads THIS bridge's _game_state
+        # (multi-bridge safe). No module-level game-state pointer.
         from booking_ledger import BookingLedger
-        self._ledger = BookingLedger(self)
+        self._ledger = BookingLedger(self, on_change=_me4_on_change_for(self))
 
         # Internal tracking for real mode (simple implementation)
         self._ledger.init_store("_scheduled_fights", [])
@@ -2386,7 +2610,10 @@ class GameBridge:
         try:
             reset_game_state()
             self._game_state = get_game_state()
-            
+            # G1: no process-wide game-state pointer. The ledger's
+            # callback captured `self` at bridge __init__, so it reads
+            # self._game_state each call — no write needed here.
+
             # Use the real game's new_game flow
             self._game_state.new_game(
                 player_camp_name=camp_name,
@@ -3200,6 +3427,7 @@ class GameBridge:
             result = load_game(f"web_{slot}")
             if hasattr(result, 'game_state') and result.game_state:
                 self._game_state = result.game_state
+                # G1: no module-level pointer; callback reads self._game_state.
             else:
                 print(f"  ⚠️ CLI load returned no game_state for slot {slot} — will restore from bridge JSON")
         except Exception as _le:
@@ -3213,6 +3441,7 @@ class GameBridge:
             try:
                 from core.game_state import GameState
                 self._game_state = GameState()
+                # G1: no module-level pointer; callback reads self._game_state.
                 print(f"  ℹ️ Created fresh GameState for bridge-JSON restore")
             except Exception as _gse:
                 print(f"  ⚠️ Could not create GameState: {_gse}")
@@ -4321,11 +4550,18 @@ class GameBridge:
                                         if _wk25 <= current_week:
                                             continue
                                         _card25 = self._upcoming_cards[_wk25]
-                                        _has_main_25 = any(
-                                            _f25.get("card_slot") == "main_event"
-                                            for _f25 in _card25.get("fights", [])
+                                        # MAIN-EVENT1 F6: under the rule every
+                                        # card has a main_event, so the old
+                                        # "no main_event" scan is dead. The
+                                        # real cap (Van 2026-12-29) is at most
+                                        # two title fights on one card. Find
+                                        # the first upcoming card with room
+                                        # for another title.
+                                        _title_count_25 = sum(
+                                            1 for _f25 in _card25.get("fights", [])
+                                            if _f25.get("is_title_fight")
                                         )
-                                        if not _has_main_25:
+                                        if _title_count_25 < 2:
                                             _t25_target = _card25
                                             break
                                     if _t25_target:
@@ -18031,6 +18267,11 @@ class GameBridge:
         # test misses a blank card the player-fight path pre-created;
         # with g_built we can distinguish a G-built card from a blank one.
         card["g_built"] = True
+        # H1 — announce-time: name the main event and co-main once, on
+        # this card only. Ledger callbacks on later changes use
+        # incumbency; the OMB 2.8 load-time migration site is NOT given
+        # this call (by design).
+        _me4_run_at_announce(self, card, week)
 
     def _g_repair(self, week: int) -> None:
         """Run one repair pass on `week`'s card. A missing tier gets
@@ -19031,7 +19272,15 @@ class GameBridge:
 
         _card_slot = str(fight.get("card_slot", "prelim") or "prelim")
         is_title = fight.get("is_title_fight", False)
-        total_rounds = 5 if (is_title or _card_slot in ("main_event", "co_main")) else 3
+        # MAIN-EVENT1 switch R + G3: 5 rounds only for title fights and
+        # the one main_event, AND only when OPENING_MONTH_MODE == "G"
+        # (architect choice 2027-01-02: mode "off" keeps the old line
+        # so the arm pins and live12-off reference stay equal to the
+        # baselines with both switches ON).
+        if MAIN_EVENT1_ROUNDS_ON and OPENING_MONTH_MODE == "G":
+            total_rounds = 5 if (is_title or _card_slot == "main_event") else 3
+        else:
+            total_rounds = 5 if (is_title or _card_slot in ("main_event", "co_main")) else 3
 
         # Style matchup modifier (-0.05 to +0.05) — returned for caller's
         # POST-SIM winner-flip use (Path A's inline flip site is unchanged).

@@ -23,14 +23,28 @@ from collections import Counter
 class BookingLedger:
     JOURNAL_CAP = 5000
 
-    def __init__(self, bridge):
+    def __init__(self, bridge, on_change=None):
         self._bridge = bridge
+        # MAIN-EVENT1 F1: callback invoked after every change to a
+        # card's fights. The bridge passes a module-level function
+        # (no import of the bridge from here). Signature:
+        #   on_change(method_name, reason, card, week)
+        # The callback is required to not raise; errors it raises are
+        # its own counter target (NOT swallowed here).
+        self._on_change = on_change
         self._ai_deferred_bookings: list = []
         self._upcoming_cards: dict = {}
         self._scheduled_fights: list = []
         self._journal: list = []
         self._counts = Counter()  # cumulative; never trimmed
         self._seq: int = 0
+
+    def _fire(self, method, reason, card, week):
+        """Run the on_change callback. Split out so every method that
+        changes a card's fights calls exactly the same line."""
+        if self._on_change is None:
+            return
+        self._on_change(method, reason, card, week)
 
     # ---------- journaling ----------
     def _caller_site(self, skip_frames: int = 2) -> str:
@@ -96,6 +110,7 @@ class BookingLedger:
         card["fights"].append(fight)
         self._journal_entry(f"_upcoming_cards[{week}]['fights']", reason, fight,
                             extra={"week_of_card": week})
+        self._fire("place_on_card", reason, card, week)
 
     def hand_off(self, card, fight, week):
         """Queue -> card. Appends to card and journals HANDOFF; does NOT
@@ -103,6 +118,7 @@ class BookingLedger:
         card["fights"].append(fight)
         self._journal_entry("_ai_deferred_bookings", "HANDOFF", fight,
                             extra={"week_of_card": week})
+        self._fire("hand_off", "HANDOFF", card, week)
 
     def drop_from_queue(self, fight, reason: str):
         """Journal only; apply_drain() performs the queue removal."""
@@ -133,6 +149,12 @@ class BookingLedger:
                     f"_upcoming_cards[{week}]['fights']",
                     fight_reason, fight,
                     extra={"week_of_card": week})
+        # MAIN-EVENT1 F2: callback after any set_card. The caller may
+        # pass fight_reason=None (no per-fight journaling) but the
+        # card still changed.
+        if isinstance(new_card, dict):
+            self._fire("set_card", fight_reason or "SET_CARD_NONE",
+                       new_card, week)
 
     def take_card(self, week, reason: str):
         """Pop the week's card. Journal each fight with reason. Return the
@@ -228,6 +250,9 @@ class BookingLedger:
                     f"_upcoming_cards[{week}]['fights']", reason, f,
                     extra={"week_of_card": week})
         card["fights"] = new_fights
+        # MAIN-EVENT1 F2: callback on every replace (covers both
+        # removals-via-comprehension and wholesale strips).
+        self._fire("replace_card_fights", reason, card, week)
 
     def set_week(self, fight, week):
         """fight['week'] = week + journal SET_WEEK (no store change)."""
